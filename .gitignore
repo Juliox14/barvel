@@ -50,5 +50,9 @@ Thumbs.db
 # Private runtime uploads and backups
 /storage/app/private/
 
+# Infrastructure Python test artifacts
+__pycache__/
+*.py[cod]
+
 # Windows download metadata
 *:Zone.Identifier

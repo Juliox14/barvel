@@ -1,0 +1,12 @@
+{
+  "app_repository": "ghcr.io/your-org/barvel-app",
+  "web_repository": "ghcr.io/your-org/barvel-web",
+  "compose_file": "/opt/apps/barvel/config/compose.production.yml",
+  "compose_env": "/opt/apps/barvel/config/compose.env",
+  "state_dir": "/opt/apps/barvel/state",
+  "backup_hook": "/opt/apps/barvel/bin/backup",
+  "app_host": "barvel.jcas.tech",
+  "deploy_uid": 1001,
+  "health_attempts": 12,
+  "health_interval": 5
+}

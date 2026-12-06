@@ -288,7 +288,7 @@ class BackupService:
             raise BackupError(f"{failure} (exit {result.returncode}).")
 
     def _run_restic(self, arguments: list[str], restic_env: dict[str, str]) -> None:
-        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", **restic_env}
+        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_CACHE_HOME": str(self.config_path.parent.parent / "backups/cache"), **restic_env}
         result = self.runner(["/usr/bin/restic", *arguments], env=env, timeout=3600)
         if result.returncode != 0:
             raise BackupError(f"restic {arguments[0]} failed (exit {result.returncode}); encrypted backup status is not confirmed.")

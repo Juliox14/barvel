@@ -17,7 +17,7 @@ systemctl enable --now barvel-backup.timer
 systemctl list-timers barvel-backup.timer
 ```
 
-Install Python 3 and restic manually on the host before enabling. Keep restic environment credentials in the root-only environment file. Supported variables are `RESTIC_*` plus provider-specific `AWS_*`, `B2_*`, `AZURE_*`, or `GOOGLE_*` values. Set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`; the password file must be a regular non-symlink file. Never put secrets in arguments, output, or repository templates. Restic must not initialize a repository automatically: initialize the selected remote repository manually and verify its access before setting `provider_configured` true. The backup program only backs up after provider configuration is explicitly enabled.
+Restic's `XDG_CACHE_HOME` is fixed under `/opt/apps/barvel/backups/cache`, inside the service's writable sandbox, not under `/root` (which `ProtectHome` hides). Create it root-owned mode `0700` during server preparation. Install Python 3 and restic manually on the host before enabling. Keep restic environment credentials in the root-only environment file. Supported variables are `RESTIC_*` plus provider-specific `AWS_*`, `B2_*`, `AZURE_*`, or `GOOGLE_*` values. Set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`; the password file must be a regular non-symlink file. Never put secrets in arguments, output, or repository templates. Restic must not initialize a repository automatically: initialize the selected remote repository manually and verify its access before setting `provider_configured` true. The backup program only backs up after provider configuration is explicitly enabled.
 
 ## Scheduled and pre-deploy operation
 

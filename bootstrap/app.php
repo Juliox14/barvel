@@ -13,6 +13,7 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 
 ResetPassword::createUrlUsing(static fn (User $user, string $token): string => app(CustomerAuthContext::class)->passwordResetUrl($user, $token));
@@ -33,7 +34,26 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', EnsureSingleDeviceSession::class);
         $middleware->appendToGroup('web', EnsureTwoFactor::class);
         $middleware->appendToGroup('web', EnsurePasswordCurrent::class);
-        $middleware->trustProxies(at: '*');
+        $trustedProxyHeaders = Request::HEADER_X_FORWARDED_FOR
+            | Request::HEADER_X_FORWARDED_HOST
+            | Request::HEADER_X_FORWARDED_PORT
+            | Request::HEADER_X_FORWARDED_PROTO;
+
+        $middleware->trustProxies(headers: $trustedProxyHeaders);
+        app()->bind(TrustProxies::class, static fn (): TrustProxies => new class($trustedProxyHeaders) extends TrustProxies
+        {
+            public function __construct(private readonly int $trustedProxyHeaders) {}
+
+            protected function proxies(): array|string|null
+            {
+                return config('deployment.trusted_proxies');
+            }
+
+            protected function headers(): int
+            {
+                return $this->trustedProxyHeaders;
+            }
+        });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['current_password', 'password', 'password_confirmation', 'code', 'recovery_code']);

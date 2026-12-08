@@ -612,6 +612,85 @@ class BarberGoogleCalendarConnectionTest extends TestCase
         $this->assertSame('calendar-id', $connection->google_calendar_id);
     }
 
+    public function test_connected_barber_can_update_their_invitation_preference_without_dispatching_sync(): void
+    {
+        Queue::fake();
+        $barbershop = Barbershop::factory()->create();
+        $barberUser = $this->createBarber($barbershop);
+        $connection = $barbershop->barbers()->firstOrFail()->googleCalendarConnection()->create([
+            'access_token' => 'secret-access',
+            'refresh_token' => 'secret-refresh',
+            'google_calendar_id' => 'calendar-id',
+            'connected_at' => now(),
+            'sync_status' => 'connected',
+            'backfill_status' => 'complete',
+        ]);
+
+        $this->actingAs($barberUser)
+            ->put(route('tenant.google-calendar.invitations.update', $barbershop, false), ['send_customer_invitations' => true])
+            ->assertRedirect(route('tenant.google-calendar.show', $barbershop, false));
+
+        $connection->refresh();
+        $this->assertTrue($connection->send_customer_invitations);
+        $this->assertSame('connected', $connection->sync_status);
+        $this->assertSame('complete', $connection->backfill_status);
+        $this->assertSame('calendar-id', $connection->google_calendar_id);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_invitation_preference_rejects_invalid_values_without_changing_connection(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $barberUser = $this->createBarber($barbershop);
+        $connection = $barbershop->barbers()->firstOrFail()->googleCalendarConnection()->create([
+            'access_token' => 'secret-access',
+            'google_calendar_id' => 'calendar-id',
+            'connected_at' => now(),
+        ]);
+
+        $this->actingAs($barberUser)
+            ->from(route('tenant.google-calendar.show', $barbershop, false))
+            ->put(route('tenant.google-calendar.invitations.update', $barbershop, false), ['send_customer_invitations' => 'not-a-boolean'])
+            ->assertSessionHasErrors('send_customer_invitations');
+
+        $this->assertFalse($connection->fresh()->send_customer_invitations);
+    }
+
+    public function test_barber_cannot_change_another_tenants_invitation_preference(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $anotherBarbershop = Barbershop::factory()->create();
+        $barberUser = $this->createMember($barbershop, Membership::ROLE_BARBER);
+        $otherBarber = $this->createBarber($anotherBarbershop);
+        $otherConnection = $anotherBarbershop->barbers()->where('user_id', $otherBarber->getKey())->firstOrFail()
+            ->googleCalendarConnection()->create([]);
+
+        $this->actingAs($barberUser)
+            ->put(route('tenant.google-calendar.invitations.update', $barbershop, false), ['send_customer_invitations' => true])
+            ->assertNotFound();
+
+        $this->assertFalse($otherConnection->fresh()->send_customer_invitations);
+    }
+
+    public function test_barber_can_change_only_their_own_invitation_preference(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $barberUser = $this->createBarber($barbershop);
+        $barberConnection = $barbershop->barbers()->where('user_id', $barberUser->getKey())->firstOrFail()
+            ->googleCalendarConnection()->create([]);
+        $otherUser = $this->createBarber($barbershop);
+        $otherConnection = $barbershop->barbers()->where('user_id', $otherUser->getKey())->firstOrFail()
+            ->googleCalendarConnection()->create([]);
+
+        $this->actingAs($barberUser)
+            ->put(route('tenant.google-calendar.invitations.update', $barbershop, false), ['send_customer_invitations' => true])
+            ->assertRedirect(route('tenant.google-calendar.show', $barbershop, false));
+
+        $this->assertTrue($barbershop->barbers()->where('user_id', $barberUser->getKey())->firstOrFail()
+            ->googleCalendarConnection->send_customer_invitations);
+        $this->assertFalse($otherConnection->fresh()->send_customer_invitations);
+    }
+
     private function createBarber(Barbershop $barbershop): User
     {
         $user = $this->createMember($barbershop, Membership::ROLE_BARBER);

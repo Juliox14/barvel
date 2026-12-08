@@ -22,6 +22,7 @@
             <section class="space-y-4 rounded-xl border border-barvelio-border bg-barvelio-surface p-5 sm:p-6">
                 <p class="font-semibold text-emerald-200">Google Calendar conectado</p>
                 <p class="text-sm leading-6 text-barvelio-muted">Las futuras citas se administrarán en el calendario dedicado de {{ config('app.name', 'Barvel') }}.</p>
+                @include('tenant.partials.google-calendar-invitation-settings', ['connection' => $connection, 'barbershop' => $barbershop])
                 <form method="POST" action="{{ route('tenant.google-calendar.disconnect', $barbershop) }}">
                     @csrf
                     @method('DELETE')

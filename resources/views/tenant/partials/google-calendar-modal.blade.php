@@ -18,6 +18,7 @@
             <p class="text-sm leading-6 text-barvelio-gold-soft" role="status">La autorización de Google necesita renovarse. Vuelve a conectar tu cuenta para continuar sincronizando.</p>
         @elseif ($googleCalendarConnected)
             <p class="text-sm font-semibold text-emerald-200" role="status">Google Calendar conectado.</p>
+            @include('tenant.partials.google-calendar-invitation-settings', ['connection' => $googleCalendarConnection, 'barbershop' => $barbershop])
         @else
             <p class="text-sm text-barvelio-subtle" role="status">Todavía no hay una cuenta de Google conectada.</p>
         @endif

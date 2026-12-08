@@ -187,6 +187,23 @@ final class BarberGoogleCalendarController extends Controller
             ->with('status', 'Google Calendar conectado correctamente.');
     }
 
+    public function updateInvitationPreference(Request $request, Barbershop $barbershop): RedirectResponse
+    {
+        $barber = $this->selfBarber($request, $barbershop);
+        $validated = $request->validate([
+            'send_customer_invitations' => ['required', 'boolean'],
+        ]);
+        $connection = $barber->googleCalendarConnection;
+        abort_if($connection === null, 404);
+
+        $connection->forceFill([
+            'send_customer_invitations' => $validated['send_customer_invitations'],
+        ])->save();
+
+        return redirect()->route('tenant.google-calendar.show', $barbershop)
+            ->with('status', 'Preferencia de invitaciones actualizada.');
+    }
+
     public function disconnect(Request $request, Barbershop $barbershop): RedirectResponse
     {
         $barber = $this->selfBarber($request, $barbershop);

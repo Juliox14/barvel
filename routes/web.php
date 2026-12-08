@@ -61,6 +61,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::get('/dashboard', TenantDashboardController::class)->name('tenant.dashboard');
         Route::get('/google-calendar', [BarberGoogleCalendarController::class, 'show'])->name('tenant.google-calendar.show');
         Route::post('/google-calendar/connect', [BarberGoogleCalendarController::class, 'connect'])->name('tenant.google-calendar.connect');
+        Route::put('/google-calendar/invitations', [BarberGoogleCalendarController::class, 'updateInvitationPreference'])->name('tenant.google-calendar.invitations.update');
         Route::delete('/google-calendar', [BarberGoogleCalendarController::class, 'disconnect'])->name('tenant.google-calendar.disconnect');
         Route::get('/branding', [TenantBrandingController::class, 'edit'])->name('tenant.branding.edit');
         Route::put('/branding', [TenantBrandingController::class, 'update'])->name('tenant.branding.update');

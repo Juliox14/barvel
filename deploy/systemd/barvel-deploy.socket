@@ -7,7 +7,6 @@ SocketUser=root
 SocketGroup=deploy
 SocketMode=0660
 Accept=yes
-Service=barvel-deploy@.service
 
 [Install]
 WantedBy=sockets.target

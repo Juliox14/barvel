@@ -180,7 +180,7 @@ jobs:
 
   deploy:
     name: Deploy production by digest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOY_ENABLED == 'true'
     needs: [ci, postgres-concurrency, publish]
     runs-on: ubuntu-latest
     environment:

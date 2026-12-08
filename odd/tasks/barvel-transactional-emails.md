@@ -44,7 +44,7 @@ Branch: `feat/barvel-transactional-emails` · delivery strategy: local merge to 
 - T5 · S4-S5, S7-S11 · Regenerate previews from the modified runtime · dropped (runtime is intentionally unchanged) · no source edit.
 - T6 · S4-S5, S7-S12 · Enlarge Barvel logo on OTP artboard and prepare the other mail cases for review · parent · done for prototype and structural checks · preview only · `00ab89c`.
 - T7 · S1-S7, S9-S13 · Implement the approved shared presentation and purpose-specific mail copy in neutral Spanish; no new send triggers · bounded writer and parent · done, verified focused checks and independent review · `3047f63`.
-- T8 · S3-S7, S9-S13 · Verify the revised mail and integrate the reviewed candidate into local `main` · parent · candidate verified, local integration pending observed ref check · candidate `00ab89c`.
+- T8 · S3-S7, S9-S13 · Verify the revised mail and integrate the reviewed candidate into local `main` · parent · done, suite passed and local `main` fast-forward verified · `9761cdf`.
 
 ## Log
 
@@ -142,3 +142,7 @@ The user approved OTP artboard `02-otp-verificacion.html` and the remaining case
 ### L12
 
 The user expressly selected «Aceptar el cambio de presentación» for the `guest-context` hunk. The parent observed RED for the actual HTTP-issued guest notification without the shop name (one failing test), applied only the accepted one-line presentation-data change, and observed GREEN. The parent also observed RED for dark logo and duplicate shop context, fixed both, and rendered 12 actual HTML/plain-text pairs without sending; bodies have reachable repository asset paths, retained links and OTP order. The differential found identical URLs, subjects, recipients, channels, queue and after-commit fields for 9 existing notification types. The independent verifier passed 23 tests / 303 assertions before the history-invitation adjustment. The first full suite failed one existing test because the 48-hour validity moved from the introduction to the outro; the original location was restored, with test untouched. Focused final regression: 48 tests / 507 assertions; Pint and `git diff --check` passed. The corrected full suite exited 0 (965 total, 962 passed, 3 skipped under the default SQLite test profile, 8,477 assertions). Verified the unchanged delivery/link differential again on the final source. Work-unit boundaries: implementation `d29029f..3047f63`, approved artboards `3047f63..00ab89c`. Only local fast-forward delivery is authorized. Browser/client and inbox placement remain unverified; no real messages were sent.
+
+### L13
+
+`git merge --ff-only feat/barvel-transactional-emails` on local `main` advanced `6141df0` to `9761cdf`. Verified branch refs were equal and mail implementation `3047f63` was an ancestor of `main`. The feature closure note is a documentation-only follow-up. No push, deployment, or email send; canvas cache files were intentionally left untracked.

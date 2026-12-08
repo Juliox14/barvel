@@ -42,15 +42,19 @@ final class SyncAppointmentToGoogleCalendar implements ShouldQueue
         Cache::lock('google-calendar-connection-'.$initialMapping->connection_id, 60)->block(10, function () use ($client): void {
             $mapping = AppointmentGoogleCalendarEvent::query()->with(['appointment.barbershop', 'appointment.service', 'appointment.barber', 'appointment.customer', 'connection'])->find($this->mappingId);
             $connection = $mapping?->connection;
-            if ($mapping === null || $connection === null || $connection->connected_at === null
+            if ($mapping === null || $mapping->sync_status === AppointmentGoogleCalendarEvent::STATUS_SYNCED
+                || $connection === null || $connection->connected_at === null
                 || $connection->google_calendar_id !== $mapping->google_calendar_id) {
                 return;
             }
             $appointment = $mapping->appointment;
-            if ($appointment === null) {
+            if ($appointment === null
+                || $appointment->barber_id !== $connection->barber_id
+                || $appointment->barber?->barbershop_id !== $appointment->barbershop_id
+                || $appointment->service?->barbershop_id !== $appointment->barbershop_id
+                || ($appointment->customer !== null && $appointment->customer->barbershop_id !== $appointment->barbershop_id)) {
                 return;
             }
-
             $desiredVersion = (int) $mapping->desired_version;
             $accessToken = $this->accessToken($connection, $client);
             if ($accessToken === null) {
@@ -73,28 +77,57 @@ final class SyncAppointmentToGoogleCalendar implements ShouldQueue
                 return;
             }
 
-            $event = $this->eventPayload($appointment);
+            $currentCustomerEmail = $this->customerEmail($appointment);
+            $customerEmail = $connection->send_customer_invitations ? $currentCustomerEmail : null;
+            $details = $this->eventPayload($appointment);
+            $event = $this->withGuestFingerprint($details, $customerEmail === null ? '' : hash('sha256', $customerEmail));
+            if ($customerEmail !== null) {
+                $event['attendees'] = [['email' => $customerEmail, 'responseStatus' => 'needsAction']];
+            }
             $eventId = $this->ensureEventId($mapping, $desiredVersion);
             if ($eventId === null || ! $this->versionIsCurrent($mapping, $desiredVersion)) {
                 return;
             }
 
-            $response = $client->insertEvent($accessToken, $mapping->google_calendar_id, $eventId, $event);
+            $response = $client->insertEvent($accessToken, $mapping->google_calendar_id, $eventId, $event, $customerEmail !== null);
+            $recreate = false;
             if ($response->status() === 409) {
-                $response = $client->updateEvent($accessToken, $mapping->google_calendar_id, $eventId, $event);
-                if (in_array($response->status(), [404, 410], true)) {
-                    $eventId = $this->rotateEventId($mapping, $desiredVersion, $eventId);
-                    if ($eventId === null) {
+                $response = $client->getEvent($accessToken, $mapping->google_calendar_id, $eventId);
+                $recreate = $response->successful() && $response->json('status') === 'cancelled';
+                if ($response->successful() && ! $recreate) {
+                    $private = $response->json('extendedProperties.private', []);
+                    $oldGuestHash = $private['barvelGuest'] ?? '';
+                    $attendees = $response->json('attendees', []);
+                    $managedGuests = array_values(array_filter($attendees, fn (array $attendee): bool => $this->matchesGuest($attendee, $oldGuestHash)));
+                    $keepGuest = $managedGuests !== [] && $currentCustomerEmail !== null && hash('sha256', $currentCustomerEmail) === $oldGuestHash;
+                    $guestHash = $keepGuest ? $oldGuestHash : $event['extendedProperties']['private']['barvelGuest'];
+                    $patch = $this->withGuestFingerprint($details, $guestHash);
+
+                    if (($private['barvelFingerprint'] ?? null) === $patch['extendedProperties']['private']['barvelFingerprint']
+                        && ($guestHash === '' || $keepGuest)) {
+                        $this->finishResponse($response, $mapping, $desiredVersion, $connection);
+
                         return;
                     }
-                    $response = $client->insertEvent($accessToken, $mapping->google_calendar_id, $eventId, $event);
+                    if (! $keepGuest && ($managedGuests !== [] || $customerEmail !== null)) {
+                        $patch['attendees'] = array_values(array_filter($attendees, fn (array $attendee): bool => ! $this->matchesGuest($attendee, $oldGuestHash)));
+                        if ($customerEmail !== null && ! collect($patch['attendees'])->contains(fn (array $attendee): bool => $this->matchesGuest($attendee, $guestHash))) {
+                            $patch['attendees'][] = ['email' => $customerEmail, 'responseStatus' => 'needsAction'];
+                        }
+                    }
+                    if (! $this->versionIsCurrent($mapping, $desiredVersion)) {
+                        return;
+                    }
+                    $response = $client->updateEvent($accessToken, $mapping->google_calendar_id, $eventId, $patch,
+                        $guestHash !== '' || $managedGuests !== [], $response->json('etag') ?? $response->header('ETag'));
                 }
-            } elseif ($response->status() === 404 || $response->status() === 410) {
+            }
+            if ($recreate || in_array($response->status(), [404, 410], true)) {
                 $eventId = $this->rotateEventId($mapping, $desiredVersion, $eventId);
-                if ($eventId === null) {
+                if ($eventId === null || ! $this->versionIsCurrent($mapping, $desiredVersion)) {
                     return;
                 }
-                $response = $client->insertEvent($accessToken, $mapping->google_calendar_id, $eventId, $event);
+                $response = $client->insertEvent($accessToken, $mapping->google_calendar_id, $eventId, $event, $customerEmail !== null);
             }
 
             $this->finishResponse($response, $mapping, $desiredVersion, $connection);
@@ -151,6 +184,20 @@ final class SyncAppointmentToGoogleCalendar implements ShouldQueue
         return $tokens['access_token'];
     }
 
+    private function customerEmail(Appointment $appointment): ?string
+    {
+        $email = trim((string) $appointment->customer?->email);
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? mb_strtolower($email) : null;
+    }
+
+    /** @param array<string, mixed> $attendee */
+    private function matchesGuest(array $attendee, string $guestHash): bool
+    {
+        return $guestHash !== '' && is_string($attendee['email'] ?? null)
+            && hash('sha256', mb_strtolower($attendee['email'])) === $guestHash;
+    }
+
     private function deleteMappedEvent(
         AppointmentGoogleCalendarEvent $mapping,
         int $desiredVersion,
@@ -169,7 +216,33 @@ final class SyncAppointmentToGoogleCalendar implements ShouldQueue
             return;
         }
 
-        $response = $client->deleteEvent($accessToken, $mapping->google_calendar_id, $eventId);
+        $remoteResponse = $client->getEvent($accessToken, $mapping->google_calendar_id, $eventId);
+        $remote = $remoteResponse->json();
+        if ($remoteResponse->status() === 404 || $remoteResponse->status() === 410
+            || (is_array($remote) && ($remote['status'] ?? null) === 'cancelled')) {
+            $this->completeMapping($mapping, $desiredVersion, [
+                'google_event_id' => null,
+                'sync_status' => AppointmentGoogleCalendarEvent::STATUS_SYNCED,
+                'last_error' => null,
+                'last_synced_at' => now(),
+            ]);
+
+            return;
+        }
+        if (! $remoteResponse->successful()) {
+            $this->finishResponse($remoteResponse, $mapping, $desiredVersion, $connection);
+
+            return;
+        }
+        $managedGuestHash = $remote['extendedProperties']['private']['barvelGuest'] ?? '';
+        $hasManagedGuest = collect($remote['attendees'] ?? [])->contains(
+            fn (array $attendee): bool => $this->matchesGuest($attendee, $managedGuestHash),
+        );
+        if (! $this->versionIsCurrent($mapping, $desiredVersion)) {
+            return;
+        }
+        $response = $client->deleteEvent($accessToken, $mapping->google_calendar_id, $eventId, $hasManagedGuest,
+            $remoteResponse->json('etag') ?? $remoteResponse->header('ETag'));
         if (in_array($response->status(), [404, 410], true) || $response->successful()) {
             $this->completeMapping($mapping, $desiredVersion, [
                 'google_event_id' => null,
@@ -238,6 +311,9 @@ final class SyncAppointmentToGoogleCalendar implements ShouldQueue
         int $desiredVersion,
         BarberGoogleCalendarConnection $connection,
     ): void {
+        if ($response->status() === 412) {
+            throw new RuntimeException('Google Calendar event changed during synchronization.');
+        }
         if ($response->status() === 401) {
             $connection->forceFill(['connected_at' => null, 'sync_status' => 'reconnect_needed', 'sync_error' => 'Vuelve a conectar Google Calendar.'])->save();
 
@@ -295,5 +371,22 @@ final class SyncAppointmentToGoogleCalendar implements ShouldQueue
             'start' => ['dateTime' => $startsAt->toRfc3339String(), 'timeZone' => $timezone],
             'end' => ['dateTime' => $endsAt->toRfc3339String(), 'timeZone' => $timezone],
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $details
+     * @return array<string, mixed>
+     */
+    private function withGuestFingerprint(array $details, string $guestHash): array
+    {
+        if ($guestHash !== '') {
+            $details['guestsCanInviteOthers'] = false;
+        }
+        $details['extendedProperties'] = ['private' => [
+            'barvelFingerprint' => hash('sha256', json_encode([$details, $guestHash], JSON_THROW_ON_ERROR)),
+            'barvelGuest' => $guestHash,
+        ]];
+
+        return $details;
     }
 }

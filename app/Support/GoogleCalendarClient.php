@@ -39,21 +39,40 @@ final class GoogleCalendarClient
         return is_string($calendarId) && $calendarId !== '' ? $calendarId : null;
     }
 
-    /** @param array<string, mixed> $event */
-    public function insertEvent(string $accessToken, string $calendarId, string $eventId, array $event): Response
+    public function getEvent(string $accessToken, string $calendarId, string $eventId): Response
     {
-        return $this->eventRequest(fn (): Response => $this->send($accessToken)->post($this->eventUrl($calendarId).'?sendUpdates=none', ['id' => $eventId, ...$event]));
+        return $this->eventRequest(fn (): Response => $this->send($accessToken)->get($this->eventUrl($calendarId, $eventId)));
     }
 
     /** @param array<string, mixed> $event */
-    public function updateEvent(string $accessToken, string $calendarId, string $eventId, array $event): Response
+    public function insertEvent(string $accessToken, string $calendarId, string $eventId, array $event, bool $notify = false): Response
     {
-        return $this->eventRequest(fn (): Response => $this->send($accessToken)->put($this->eventUrl($calendarId, $eventId).'?sendUpdates=none', ['id' => $eventId, ...$event]));
+        $sendUpdates = $notify ? 'all' : 'none';
+
+        return $this->eventRequest(fn (): Response => $this->send($accessToken)->post($this->eventUrl($calendarId).'?sendUpdates='.$sendUpdates, ['id' => $eventId, ...$event]));
     }
 
-    public function deleteEvent(string $accessToken, string $calendarId, string $eventId): Response
+    /** @param array<string, mixed> $event */
+    public function updateEvent(string $accessToken, string $calendarId, string $eventId, array $event, bool $notify = false, ?string $etag = null): Response
     {
-        return $this->eventRequest(fn (): Response => $this->send($accessToken)->delete($this->eventUrl($calendarId, $eventId).'?sendUpdates=none'));
+        $request = $this->send($accessToken);
+        if ($etag !== null) {
+            $request = $request->withHeaders(['If-Match' => $etag]);
+        }
+        $sendUpdates = $notify ? 'all' : 'none';
+
+        return $this->eventRequest(fn (): Response => $request->patch($this->eventUrl($calendarId, $eventId).'?sendUpdates='.$sendUpdates, $event));
+    }
+
+    public function deleteEvent(string $accessToken, string $calendarId, string $eventId, bool $notify = false, ?string $etag = null): Response
+    {
+        $request = $this->send($accessToken);
+        if ($etag !== null) {
+            $request = $request->withHeaders(['If-Match' => $etag]);
+        }
+        $sendUpdates = $notify ? 'all' : 'none';
+
+        return $this->eventRequest(fn (): Response => $request->delete($this->eventUrl($calendarId, $eventId).'?sendUpdates='.$sendUpdates));
     }
 
     public function refreshToken(string $refreshToken): ?Response

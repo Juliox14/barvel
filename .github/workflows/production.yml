@@ -30,6 +30,15 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      - name: Prepare Laravel runtime directories
+        run: |
+          mkdir -p bootstrap/cache
+          mkdir -p storage/framework/cache/data
+          mkdir -p storage/framework/sessions
+          mkdir -p storage/framework/views
+          mkdir -p storage/framework/testing
+          mkdir -p storage/logs
+
       - name: Install locked PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
@@ -106,6 +115,15 @@ jobs:
           extensions: bcmath, curl, gd, intl, mbstring, pcntl, pdo_pgsql, pdo_sqlite, zip
           tools: composer:v2
           coverage: none
+      
+      - name: Prepare Laravel runtime directories
+        run: |
+          mkdir -p bootstrap/cache
+          mkdir -p storage/framework/cache/data
+          mkdir -p storage/framework/sessions
+          mkdir -p storage/framework/views
+          mkdir -p storage/framework/testing
+          mkdir -p storage/logs
 
       - name: Install locked PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress

@@ -1,0 +1,14 @@
+{
+  "title": "Barvel · Correos transaccionales",
+  "brief": "Revisar los correos en HTML y texto plano, sin enviar mensajes. Los ejemplos de recordatorio, reagendamiento y cancelación no son correos activos.",
+  "feature": "odd/tasks/barvel-transactional-emails.md",
+  "artboards": [
+    {
+      "file": "01-correos-transaccionales.html",
+      "title": "Correos transaccionales · 12 vistas",
+      "tradeoff": "Una base visual compartida; compará cada contenido por propósito, tamaño y modo de lectura.",
+      "width": 1120,
+      "height": 985
+    }
+  ]
+}

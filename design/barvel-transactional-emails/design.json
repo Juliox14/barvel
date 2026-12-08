@@ -5,10 +5,24 @@
   "artboards": [
     {
       "file": "01-correos-transaccionales.html",
-      "title": "Correos transaccionales · 12 vistas",
-      "tradeoff": "Una base visual compartida; compará cada contenido por propósito, tamaño y modo de lectura.",
+      "title": "Versión anterior · 12 vistas",
+      "tradeoff": "Versión anterior. Compara cada contenido por propósito, tamaño y modo de lectura.",
       "width": 1120,
       "height": 985
+    },
+    {
+      "file": "02-otp-verificacion.html",
+      "title": "Verifica tu correo — propuesta OTP",
+      "tradeoff": "Composición centrada inspirada en la referencia: el código domina, el dorado solo señala información útil y el aviso de seguridad queda separado.",
+      "width": 760,
+      "height": 690
+    },
+    {
+      "file": "03-otros-correos.html",
+      "title": "Otros casos · 11 propuestas",
+      "tradeoff": "Una identidad compartida, con distinto énfasis según el correo: datos de la cita, acción principal, código o aviso.",
+      "width": 760,
+      "height": 890
     }
   ]
 }

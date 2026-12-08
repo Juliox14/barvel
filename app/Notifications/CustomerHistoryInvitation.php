@@ -24,9 +24,9 @@ class CustomerHistoryInvitation extends Notification
     {
         return (new MailMessage)
             ->subject('Tu invitación a '.$this->barbershopName.' en '.config('app.name'))
-            ->greeting('Hola')
-            ->line($this->barbershopName.' te invita a vincular tu cuenta con tu historial de citas.')
-            ->line('Crea tu cuenta o inicia sesión con este correo para confirmar la vinculación. El enlace es personal, de un solo uso y vence en 48 horas.')
+            ->line($this->barbershopName.' te invitó a vincular tus citas anteriores con tu cuenta de Barvel. Usa este mismo correo para crear una cuenta o iniciar sesión.')
+            ->line('El enlace es personal, se puede usar una sola vez y vence en 48 horas.')
+            ->markdown('notifications::email', ['heading' => 'Vincula tu historial de citas'])
             ->action('Vincular mi historial', $this->invitationUrl);
     }
 }

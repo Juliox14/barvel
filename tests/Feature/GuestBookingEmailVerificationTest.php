@@ -34,8 +34,11 @@ class GuestBookingEmailVerificationTest extends TestCase
 
         $issueResponse->assertOk()->assertJsonStructure(['status']);
         $code = null;
-        Notification::assertSentOnDemand(GuestBookingEmailCode::class, function (GuestBookingEmailCode $notification, array $channels, object $notifiable) use (&$code, $email): bool {
+        Notification::assertSentOnDemand(GuestBookingEmailCode::class, function (GuestBookingEmailCode $notification, array $channels, object $notifiable) use (&$code, $email, $barbershop): bool {
             $code = $notification->code;
+            $html = (string) $notification->toMail($notifiable)->render();
+            $this->assertStringContainsString(e($barbershop->name), $html);
+            $this->assertStringContainsString('Vence en 10 minutos.', $html);
 
             return $channels === ['mail']
                 && $notifiable->routes['mail'] === strtolower($email);

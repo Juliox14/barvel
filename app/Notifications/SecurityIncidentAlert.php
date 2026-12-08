@@ -33,11 +33,13 @@ class SecurityIncidentAlert extends Notification implements ShouldQueue
     {
         return (new MailMessage)
             ->subject('Alerta de seguridad · '.config('app.name'))
-            ->greeting('Aviso al responsable de seguridad')
-            ->line(self::TITLES[$this->event])
             ->line($this->context)
             ->line($this->reason)
-            ->line('Las repeticiones del mismo evento y alcance se agrupan durante 15 minutos para el correo. Consultá el historial para ver todas las acciones.')
-            ->action('Revisar bitácora', route('platform.security-audit-logs.index'));
+            ->line('Los eventos repetidos del mismo tipo y alcance se agrupan durante 15 minutos. Consulta la bitácora para ver todas las acciones.')
+            ->action('Revisar la bitácora', route('platform.security-audit-logs.index'))
+            ->markdown('notifications::email', [
+                'heading' => self::TITLES[$this->event],
+                'shieldIcon' => rtrim(config('app.url'), '/').'/images/barvel-mail-shield.png',
+            ]);
     }
 }

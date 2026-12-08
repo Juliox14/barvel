@@ -24,17 +24,23 @@ final class PublicBookingConfirmed extends Notification
     {
         $mail = (new MailMessage)
             ->subject('Tu cita en '.$this->shopName.' está confirmada')
-            ->greeting('Hola, '.$this->summary['name'])
-            ->line('Tu cita ha sido confirmada automáticamente.')
-            ->line('Servicio: '.$this->summary['service'])
-            ->line('Profesional: '.$this->summary['barber'])
-            ->line('Fecha y hora: '.str_replace('T', ' ', $this->summary['starts_at']).' ('.$this->summary['timezone'].')')
-            ->line('Duración: '.$this->summary['duration'].' minutos. Precio: '.$this->summary['price']);
+            ->line('Estos son los detalles de tu cita en')
+            ->markdown('notifications::email', [
+                'heading' => 'Tu cita está confirmada',
+                'barbershopName' => $this->shopName,
+                'facts' => [
+                    'Fecha y hora' => str_replace('T', ' ', $this->summary['starts_at']).' ('.$this->summary['timezone'].')',
+                    'Servicio' => $this->summary['service'],
+                    'Profesional' => $this->summary['barber'],
+                    'Duración' => $this->summary['duration'].' minutos',
+                    'Precio' => $this->summary['price'],
+                ],
+            ]);
 
         if ($this->managementUrl !== null) {
             $mail->action('Ver y gestionar tu cita', $this->managementUrl);
         }
 
-        return $mail->line('Para consultas o cambios, contacta directamente a la barbería.');
+        return $mail->line('Para consultas o cambios, contacta directamente con la barbería.');
     }
 }

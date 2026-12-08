@@ -48,7 +48,7 @@ final class GuestBookingVerification
         ], self::CHALLENGE_TTL_MINUTES * 60);
 
         try {
-            Notification::route('mail', $email)->notify(new GuestBookingEmailCodeNotification($code));
+            Notification::route('mail', $email)->notify(new GuestBookingEmailCodeNotification($code, $barbershop->name, self::CHALLENGE_TTL_MINUTES));
         } catch (Throwable) {
             Cache::forget($challengeKey);
             Cache::forget($proofKey);

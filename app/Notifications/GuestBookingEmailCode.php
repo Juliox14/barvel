@@ -25,13 +25,15 @@ final class GuestBookingEmailCode extends Notification
     {
         return (new MailMessage)
             ->subject('Verifica tu correo para reservar en '.config('app.name'))
-            ->greeting('Hola')
-            ->line('Ingresa este código para verificar tu correo electrónico.')
-            ->line('Si no solicitaste una reserva, puedes ignorar este mensaje.')
+            ->line($this->barbershopName
+                ? 'Usa el siguiente código para continuar con tu reserva en'
+                : 'Usa el siguiente código para continuar con tu reserva.')
             ->markdown('notifications::email', [
                 'barbershopName' => $this->barbershopName,
                 'otp' => $this->code,
                 'expirationMinutes' => $this->expirationMinutes,
+                'heading' => 'Verifica tu correo',
+                'securityNotice' => '¿No solicitaste esta reserva?',
             ]);
     }
 }

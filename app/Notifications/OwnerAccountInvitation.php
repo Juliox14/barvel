@@ -29,9 +29,8 @@ class OwnerAccountInvitation extends Notification
 
         return (new MailMessage)
             ->subject('Invitación para administrar '.$this->barbershopName.' en '.config('app.name'))
-            ->greeting('Hola '.$notifiable->name)
-            ->line('Te invitamos a administrar '.$this->barbershopName.' como persona propietaria.')
-            ->line('Configura tu contraseña y verifica tu correo para activar el acceso a tu cuenta.')
+            ->line('Te invitaron a administrar '.$this->barbershopName.'. Configura tu contraseña y verifica tu correo para activar tu acceso.')
+            ->markdown('notifications::email', ['heading' => 'Administra tu barbería en Barvel'])
             ->action('Configurar contraseña', $setupUrl)
             ->line('Este enlace es personal, se puede usar una sola vez y vence en '.config('auth.passwords.'.config('auth.defaults.passwords').'.expire').' minutos.');
     }

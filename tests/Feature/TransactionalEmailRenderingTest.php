@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Notifications\AppointmentLifecycleEmail;
 use App\Notifications\CustomerAccountEmailCode;
 use App\Notifications\GuestBookingEmailCode;
 use App\Notifications\PublicBookingConfirmed;
@@ -26,6 +27,17 @@ class TransactionalEmailRenderingTest extends TestCase
         $this->assertStringNotContainsString('<script>Shop</script>', $html);
         $this->assertStringContainsString('10 minutos', $html);
         $this->assertStringContainsString('10 minutos', $text);
+        $this->assertStringContainsString('<h1', $html);
+        $this->assertStringContainsString('Verifica tu correo', $html);
+        $this->assertStringContainsString('barvel-envelope { background-color: transparent !important; }', $html);
+        $this->assertStringContainsString('images/logo.png', $html);
+        $this->assertStringContainsString('barvel-wordmark-dark', $html);
+        $this->assertStringContainsString('Usa el siguiente código para continuar con tu reserva en <script>Shop</script>.', $text);
+        $this->assertStringNotContainsString('border-bottom: 3px solid', $html);
+        $this->assertLessThan(strpos($html, '123456'), strpos($html, 'Usa el siguiente código'));
+        $this->assertLessThan(strpos($html, 'Vence en 10 minutos.'), strpos($html, '123456'));
+        $this->assertLessThan(strpos($html, '¿No solicitaste esta reserva?'), strpos($html, 'Vence en 10 minutos.'));
+        $this->assertLessThan(strpos($html, 'Barvel · Gestión de barberías'), strpos($html, 'Puedes ignorar este correo.'));
         $this->assertStringNotContainsString('123456', $message->subject);
     }
 
@@ -78,12 +90,27 @@ class TransactionalEmailRenderingTest extends TestCase
         $this->assertStringContainsString('Tu cita en Barbería Central está confirmada', $message->subject);
         $this->assertStringContainsString('<meta name="color-scheme" content="light dark">', $html);
         $this->assertStringContainsString('max-width: 600px', $html);
-        $this->assertStringContainsString('images/logo.png', $html);
+        $this->assertStringContainsString('images/barvel-mail-logo.png', $html);
         $this->assertStringContainsString('<h1', $html);
         $this->assertStringContainsString('href="'.$managementUrl.'"', $html);
         $this->assertLessThan(strpos($html, 'Para consultas o cambios'), strpos($html, 'href="'.$managementUrl.'"'));
         $this->assertStringContainsString($managementUrl, $text);
-        $this->assertStringContainsString('Saludos,', $html);
-        $this->assertStringContainsString('Duración: 30 minutos.', $text);
+        $this->assertStringContainsString('Barvel · Gestión de barberías', $html);
+        $this->assertStringContainsString('Duración: 30 minutos', $text);
+
+        foreach ([
+            [AppointmentLifecycleEmail::reminder('Barbería Central', ['Fecha y hora' => 'Mañana, 10:00'], $managementUrl), 'Tu cita es mañana'],
+            [AppointmentLifecycleEmail::rescheduled('Barbería Central', ['Nuevo horario' => 'Mañana, 10:00', 'Horario anterior' => 'Hoy, 16:00'], $managementUrl), 'Tu cita tiene un nuevo horario'],
+            [AppointmentLifecycleEmail::cancelled('Barbería Central', ['Fecha y hora' => 'Mañana, 10:00']), 'Tu cita fue cancelada'],
+        ] as [$notification, $heading]) {
+            $lifecycleMail = $notification->toMail((object) []);
+            $lifecycleHtml = (string) $lifecycleMail->render();
+            $lifecycleText = (string) app(Markdown::class)->renderText($lifecycleMail->markdown, $lifecycleMail->data());
+
+            $this->assertStringContainsString($heading, $lifecycleHtml);
+            $this->assertSame(1, substr_count($lifecycleHtml, 'Barbería Central'));
+            $this->assertSame(1, substr_count($lifecycleText, 'Barbería Central'));
+            $this->assertStringContainsString('Mañana, 10:00', $lifecycleText);
+        }
     }
 }

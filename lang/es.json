@@ -34,5 +34,17 @@
     "Update your account's profile information and email address.": "Actualiza la información de perfil y el correo electrónico de tu cuenta.",
     "Your email address is unverified.": "Tu correo electrónico no está verificado.",
     "Click here to re-send the verification email.": "Hacé clic acá para reenviar el correo de verificación.",
-    "A new verification link has been sent to your email address.": "Se envió un nuevo enlace de verificación a tu correo electrónico."
+    "A new verification link has been sent to your email address.": "Se envió un nuevo enlace de verificación a tu correo electrónico.",
+    "Hello!": "¡Hola!",
+    "Whoops!": "¡Ups!",
+    "Regards,": "Saludos,",
+    "Reset your password": "Restablece tu contraseña",
+    "Verify your email address": "Verifica tu correo electrónico",
+    "You are receiving this email because we received a password reset request for your account.": "Recibiste este correo porque solicitaste restablecer la contraseña de tu cuenta.",
+    "This password reset link will expire in :count minutes.": "Este enlace para restablecer la contraseña vencerá en :count minutos.",
+    "If you did not request a password reset, no further action is required.": "Si no solicitaste restablecer la contraseña, no necesitas hacer nada.",
+    "Reset Password": "Restablecer contraseña",
+    "Verify Email Address": "Verificar correo electrónico",
+    "Please click the button below to verify your email address.": "Haz clic en el botón para verificar tu correo electrónico.",
+    "If you did not create an account, no further action is required.": "Si no creaste una cuenta, no necesitas hacer nada."
 }

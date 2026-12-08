@@ -23,7 +23,12 @@ final class CustomerAccountEmailCode extends Notification
         return (new MailMessage)
             ->subject('Verifica tu correo para '.$this->barbershopName)
             ->greeting('Hola')
-            ->line('Usa este código para verificar el correo de tu cuenta de Barvel: '.$this->code)
-            ->line('El código vence en 10 minutos. Si no solicitaste esta verificación, puedes ignorar este mensaje.');
+            ->line('Ingresa este código para verificar el correo de tu cuenta de Barvel.')
+            ->line('Si no solicitaste esta verificación, puedes ignorar este mensaje.')
+            ->markdown('notifications::email', [
+                'barbershopName' => $this->barbershopName,
+                'otp' => $this->code,
+                'expirationMinutes' => 10,
+            ]);
     }
 }

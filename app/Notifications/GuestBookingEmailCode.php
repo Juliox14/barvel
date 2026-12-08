@@ -7,7 +7,11 @@ use Illuminate\Notifications\Notification;
 
 final class GuestBookingEmailCode extends Notification
 {
-    public function __construct(#[\SensitiveParameter] public readonly string $code) {}
+    public function __construct(
+        #[\SensitiveParameter] public readonly string $code,
+        public readonly ?string $barbershopName = null,
+        public readonly int $expirationMinutes = 10,
+    ) {}
 
     /**
      * @return array<int, string>
@@ -22,7 +26,12 @@ final class GuestBookingEmailCode extends Notification
         return (new MailMessage)
             ->subject('Verifica tu correo para reservar en '.config('app.name'))
             ->greeting('Hola')
-            ->line('Usa este código para verificar tu correo electrónico: '.$this->code)
-            ->line('El código vence en 10 minutos. Si no solicitaste una reserva, puedes ignorar este mensaje.');
+            ->line('Ingresa este código para verificar tu correo electrónico.')
+            ->line('Si no solicitaste una reserva, puedes ignorar este mensaje.')
+            ->markdown('notifications::email', [
+                'barbershopName' => $this->barbershopName,
+                'otp' => $this->code,
+                'expirationMinutes' => $this->expirationMinutes,
+            ]);
     }
 }

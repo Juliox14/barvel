@@ -1,0 +1,11 @@
+{
+  "provider_configured": false,
+  "restic_env_file": "/opt/apps/barvel/secrets/restic.env",
+  "staging_dir": "/opt/apps/barvel/backups",
+  "operation_lock": "/opt/apps/barvel/state/operation.lock",
+  "compose_file": "/opt/apps/barvel/config/compose.production.yml",
+  "compose_env": "/opt/apps/barvel/config/compose.env",
+  "database_user": "barvel",
+  "database_name": "barvel",
+  "app_volume": "barvel_app_storage"
+}

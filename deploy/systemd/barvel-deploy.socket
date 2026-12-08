@@ -1,0 +1,12 @@
+[Unit]
+Description=Barvel restricted deployment request socket
+
+[Socket]
+ListenStream=/run/barvel-deploy.sock
+SocketUser=root
+SocketGroup=deploy
+SocketMode=0660
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

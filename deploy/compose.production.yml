@@ -1,0 +1,247 @@
+name: barvel
+
+x-php-tmpfs: &php-tmpfs
+  - /tmp:uid=10001,gid=10001,mode=1770
+  - /var/www/html/bootstrap/cache:uid=10001,gid=10001,mode=0770
+  - /var/www/html/storage/framework/cache:uid=10001,gid=10001,mode=0770
+  - /var/www/html/storage/framework/sessions:uid=10001,gid=10001,mode=0770
+  - /var/www/html/storage/framework/views:uid=10001,gid=10001,mode=0770
+  - /var/www/html/storage/framework/testing:uid=10001,gid=10001,mode=0770
+  - /var/www/html/storage/logs:uid=10001,gid=10001,mode=0770
+
+services:
+  web:
+    image: ${BARVEL_WEB_IMAGE:?set BARVEL_WEB_IMAGE to the release nginx digest}
+    environment:
+      APP_HOST: ${APP_HOST:?set APP_HOST to the public hostname}
+      CADDY_TRUSTED_IP: ${CADDY_TRUSTED_IP:?set CADDY_TRUSTED_IP to Caddy's proxy-network IP}
+    expose:
+      - "80"
+    networks:
+      proxy:
+        aliases:
+          - barvel-web
+      private: {}
+    depends_on:
+      app:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header='Host: ${APP_HOST:?set APP_HOST}' http://127.0.0.1/up || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:uid=101,gid=101,mode=0750
+      - /var/run:uid=101,gid=101,mode=0750
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 256M
+
+  app:
+    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    command: ["fpm"]
+    environment:
+      APP_ENV_FILE: /var/www/html/.env
+    volumes:
+      - type: bind
+        source: ${BARVEL_ENV_FILE:-/opt/apps/barvel/secrets/app.env}
+        target: /var/www/html/.env
+        read_only: true
+      - app_storage:/var/www/html/storage/app
+      - maintenance_state:/var/www/html/storage/framework
+    networks:
+      - private
+      - database
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/runtime-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    stop_grace_period: 30s
+    restart: unless-stopped
+    read_only: true
+    tmpfs: *php-tmpfs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2.00"
+          memory: 768M
+
+  worker:
+    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    command: ["worker"]
+    environment:
+      APP_ENV_FILE: /var/www/html/.env
+    volumes:
+      - type: bind
+        source: ${BARVEL_ENV_FILE:-/opt/apps/barvel/secrets/app.env}
+        target: /var/www/html/.env
+        read_only: true
+      - app_storage:/var/www/html/storage/app
+      - maintenance_state:/var/www/html/storage/framework
+    networks:
+      - database
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+    stop_signal: SIGTERM
+    stop_grace_period: 120s
+    restart: unless-stopped
+    read_only: true
+    tmpfs: *php-tmpfs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+
+  scheduler:
+    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    command: ["scheduler"]
+    environment:
+      APP_ENV_FILE: /var/www/html/.env
+    volumes:
+      - type: bind
+        source: ${BARVEL_ENV_FILE:-/opt/apps/barvel/secrets/app.env}
+        target: /var/www/html/.env
+        read_only: true
+      - app_storage:/var/www/html/storage/app
+      - maintenance_state:/var/www/html/storage/framework
+    networks:
+      - database
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+    stop_grace_period: 30s
+    restart: unless-stopped
+    read_only: true
+    tmpfs: *php-tmpfs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${PG_DATABASE:?set PG_DATABASE}
+      POSTGRES_USER: ${PG_USERNAME:?set PG_USERNAME}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    stop_grace_period: 60s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2.00"
+          memory: 1G
+
+  artisan:
+    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    profiles: ["ops"]
+    command: ["artisan", "migrate", "--force"]
+    environment:
+      APP_ENV_FILE: /var/www/html/.env
+    volumes:
+      - type: bind
+        source: ${BARVEL_ENV_FILE:-/opt/apps/barvel/secrets/app.env}
+        target: /var/www/html/.env
+        read_only: true
+      - app_storage:/var/www/html/storage/app
+      - maintenance_state:/var/www/html/storage/framework
+    networks:
+      - database
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+    tmpfs: *php-tmpfs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+
+networks:
+  proxy:
+    external: true
+    name: proxy
+  private:
+    internal: true
+  database:
+    internal: true
+  egress: {}
+
+volumes:
+  app_storage:
+    name: barvel_app_storage
+  maintenance_state:
+    name: barvel_maintenance_state
+  postgres_data:
+    name: barvel_postgres_data
+
+secrets:
+  postgres_password:
+    file: ${PG_PASSWORD_FILE:-/opt/apps/barvel/secrets/postgres-password}

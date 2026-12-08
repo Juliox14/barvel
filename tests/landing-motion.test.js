@@ -1,68 +1,70 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gsap } from 'gsap';
-import { createDepthTimeline } from '../resources/js/landing.js';
+import { createHeroEntranceTimeline } from '../resources/js/landing.js';
 import { landingMotion } from '../resources/js/landing-config.js';
 
 for (const viewport of ['desktop', 'mobile']) {
-    test(`${viewport} close-up reveal returns to normal before copy appears and reverses cleanly`, () => {
+    test(`${viewport} hero entrance animates its transforms and reveals, then reverses cleanly`, () => {
         const settings = landingMotion[viewport];
-        const chair = { scale: 1, xPercent: 0, yPercent: 0 };
+        const chair = { scale: 1, xPercent: 0, yPercent: 0, transformOrigin: '', force3D: false };
         const background = { scale: 1, yPercent: 0 };
-        const intro = { autoAlpha: 0 };
-        const copy = { autoAlpha: 1 };
         const shade = { opacity: 0 };
-        const timeline = createDepthTimeline(gsap, { chair, background, intro, copy, shade }, settings);
+        const header = { autoAlpha: 0, y: 0 };
+        const reveals = [{ autoAlpha: 0, y: 0 }, { autoAlpha: 0, y: 0 }];
+        const scrollIndicator = { autoAlpha: 0 };
+        const timeline = createHeroEntranceTimeline(gsap, {
+            chair,
+            background,
+            shade,
+            header,
+            reveals,
+            scrollIndicator,
+        }, settings);
 
         timeline.progress(0);
-        assert.equal(landingMotion.chair.transformOrigin, '50% 20%');
+
         assert.equal(chair.scale, settings.initialScale);
         assert.equal(chair.xPercent, settings.initialX);
         assert.equal(chair.yPercent, settings.initialY);
-        assert.equal(intro.autoAlpha, 1);
-        assert.equal(copy.autoAlpha, 0);
+        assert.equal(chair.transformOrigin, landingMotion.chair.transformOrigin);
         assert.equal(background.scale, landingMotion.background.initialScale);
         assert.equal(background.yPercent, settings.backgroundInitialY);
         assert.equal(shade.opacity, landingMotion.shade.initialOpacity);
+        assert.equal(header.autoAlpha, 0);
+        assert.equal(reveals[0].autoAlpha, 0);
+        assert.equal(reveals[1].autoAlpha, 0);
+        assert.equal(scrollIndicator.autoAlpha, 0);
 
-        timeline.progress(0.35);
-        assert.ok(chair.scale < settings.initialScale, 'chair pulls back from the initial upper-backrest close-up');
-        assert.equal(intro.autoAlpha, 1);
-        assert.equal(copy.autoAlpha, 0);
-
-        timeline.progress(landingMotion.phases.zoomEnd);
-        assert.equal(chair.scale, 1);
-        assert.equal(chair.xPercent, 0);
-        assert.equal(chair.yPercent, 0);
-        assert.equal(copy.autoAlpha, 0, 'marketing copy waits until chair reaches normal scale');
-
-        timeline.progress(0.86);
-        assert.equal(chair.scale, 1);
-        assert.equal(intro.autoAlpha, 0);
-        assert.ok(copy.autoAlpha > 0 && copy.autoAlpha < 1);
+        timeline.time(1.3);
+        assert.ok(chair.scale < settings.initialScale, 'the chair pulls back during the hero entrance');
+        assert.ok(header.autoAlpha > 0, 'the header starts appearing before the hero entrance ends');
+        assert.ok(reveals[0].autoAlpha > 0, 'hero copy starts appearing during the entrance');
 
         timeline.progress(1);
         assert.equal(chair.scale, 1);
         assert.equal(chair.xPercent, 0);
         assert.equal(chair.yPercent, 0);
-        assert.equal(intro.autoAlpha, 0);
-        assert.equal(copy.autoAlpha, 1);
         assert.equal(background.scale, 1);
         assert.equal(background.yPercent, 0);
         assert.equal(shade.opacity, 0);
+        assert.equal(header.autoAlpha, 1);
+        assert.equal(reveals[0].autoAlpha, 1);
+        assert.equal(reveals[1].autoAlpha, 1);
+        assert.equal(scrollIndicator.autoAlpha, 1);
 
-        timeline.progress(0.86);
-        assert.equal(chair.scale, 1);
-        assert.ok(copy.autoAlpha < 1);
         timeline.progress(0);
         assert.equal(chair.scale, settings.initialScale);
         assert.equal(chair.xPercent, settings.initialX);
         assert.equal(chair.yPercent, settings.initialY);
         assert.equal(background.scale, landingMotion.background.initialScale);
         assert.equal(background.yPercent, settings.backgroundInitialY);
-        assert.equal(intro.autoAlpha, 1);
-        assert.equal(copy.autoAlpha, 0);
         assert.equal(shade.opacity, landingMotion.shade.initialOpacity);
+        assert.equal(header.autoAlpha, 0);
+        assert.equal(reveals[0].autoAlpha, 0);
+        assert.equal(reveals[1].autoAlpha, 0);
+        assert.equal(scrollIndicator.autoAlpha, 0);
+
         timeline.kill();
     });
 }

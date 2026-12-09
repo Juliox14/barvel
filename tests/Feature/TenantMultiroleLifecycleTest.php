@@ -7,12 +7,76 @@ use App\Models\Barber;
 use App\Models\Barbershop;
 use App\Models\Membership;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TenantMultiroleLifecycleTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_revoked_manager_cannot_mutate_barber_membership_after_management_check(): void
+    {
+        foreach (['store', 'update', 'destroy'] as $operation) {
+            $barbershop = Barbershop::factory()->create();
+            $admin = User::factory()->create();
+            $member = User::factory()->create();
+            $adminMembership = Membership::factory()->for($admin)->for($barbershop)->create([
+                'role' => Membership::ROLE_ADMIN,
+                'status' => Membership::STATUS_ACTIVE,
+            ]);
+            $membership = Membership::factory()->for($member)->for($barbershop)->create([
+                'role' => Membership::ROLE_BARBER,
+                'status' => Membership::STATUS_ACTIVE,
+            ]);
+            $barber = Barber::factory()->for($barbershop)->for($member, 'user')->create(['active' => true]);
+            $revokedAfterInitialCheck = false;
+
+            DB::listen(function (QueryExecuted $query) use ($adminMembership, $barbershop, &$revokedAfterInitialCheck): void {
+                if ($revokedAfterInitialCheck
+                    || ! str_contains($query->sql, 'membership_roles')
+                    || ! str_contains($query->sql, 'barbershop_id')
+                    || ! in_array($adminMembership->user_id, $query->bindings, true)
+                    || ! in_array($barbershop->id, $query->bindings, true)) {
+                    return;
+                }
+
+                DB::table('memberships')->where('id', $adminMembership->id)->update([
+                    'status' => Membership::STATUS_INACTIVE,
+                ]);
+                $revokedAfterInitialCheck = true;
+            });
+
+            $response = match ($operation) {
+                'store' => $this->actingAs($admin)->post(route('tenant.members.store', $barbershop, false), [
+                    'email' => $member->email,
+                    'role' => Membership::ROLE_BARBER,
+                    'status' => Membership::STATUS_ACTIVE,
+                ]),
+                'update' => $this->actingAs($admin)->put(route('tenant.members.update', [$barbershop, $membership], false), [
+                    'role' => Membership::ROLE_BARBER,
+                    'status' => Membership::STATUS_ACTIVE,
+                ]),
+                'destroy' => $this->actingAs($admin)->delete(route('tenant.members.destroy', [$barbershop, $membership], false)),
+            };
+
+            $response->assertForbidden();
+            $this->assertTrue($revokedAfterInitialCheck, 'The manager was revoked after the initial management query.');
+            $this->assertDatabaseHas('memberships', [
+                'id' => $membership->id,
+                'role' => Membership::ROLE_BARBER,
+                'status' => Membership::STATUS_ACTIVE,
+            ]);
+            $this->assertDatabaseMissing('membership_roles', ['membership_id' => $membership->id]);
+            $this->assertDatabaseHas('memberships', [
+                'id' => $adminMembership->id,
+                'status' => Membership::STATUS_INACTIVE,
+            ]);
+            $this->assertDatabaseHas('barbers', ['id' => $barber->id, 'active' => true]);
+            $this->assertDatabaseCount('security_audit_logs', 0);
+        }
+    }
 
     public function test_ordinary_membership_form_cannot_grant_ownership(): void
     {

@@ -72,6 +72,7 @@ final class TenantMembershipController extends Controller
         $actor = $request->user();
         [$subject, $membership, $wasExisting, $saved, $oldRoles, $oldStatus] = DB::transaction(function () use ($barbershop, $validated, $actor, $barberLifecycle): array {
             $barbershop->newQuery()->whereKey($barbershop->id)->lockForUpdate()->firstOrFail();
+            $this->authorizeManagement($barbershop);
             $subject = User::query()->where('email', $validated['email'])->firstOrFail();
             $membership = Membership::query()->firstOrNew(['user_id' => $subject->id, 'barbershop_id' => $barbershop->id]);
             if ($membership->exists) {
@@ -134,6 +135,7 @@ final class TenantMembershipController extends Controller
 
         [$saved, $oldRoles, $oldStatus] = DB::transaction(function () use ($barbershop, $membership, $validated, $actor, $barberLifecycle): array {
             $barbershop->newQuery()->whereKey($barbershop->id)->lockForUpdate()->firstOrFail();
+            $this->authorizeManagement($barbershop);
             $membership->refresh();
             $membership->load('additionalRoles');
             $oldRoles = [$membership->role, ...$membership->additionalRoles->pluck('role')->all()];
@@ -182,6 +184,7 @@ final class TenantMembershipController extends Controller
         [$role, $status, $oldRoles, $oldStatus] = [$membership->role, $membership->status, $membership->effectiveRoles(), $membership->status];
         $deleted = DB::transaction(function () use ($barbershop, $membership, $request, $barberLifecycle, &$role, &$status, &$oldRoles, &$oldStatus): bool {
             $barbershop->newQuery()->whereKey($barbershop->id)->lockForUpdate()->firstOrFail();
+            $this->authorizeManagement($barbershop);
             $membership->refresh();
             $membership->load('additionalRoles');
             $oldRoles = [$membership->role, ...$membership->additionalRoles->pluck('role')->all()];

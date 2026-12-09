@@ -9,6 +9,7 @@ use App\Models\BarberAvailability;
 use App\Models\Barbershop;
 use App\Models\BusinessHour;
 use App\Models\Customer;
+use App\Models\Membership;
 use App\Models\Service;
 use App\Models\User;
 use App\Notifications\GuestBookingEmailCode;
@@ -232,6 +233,7 @@ class PublicBookingTest extends TestCase
         [$shop, $service, $barber] = $this->context();
         $barberUser = User::factory()->create();
         $barber->update(['user_id' => $barberUser->id]);
+        Membership::factory()->for($barberUser)->for($shop)->create(['role' => Membership::ROLE_BARBER]);
         $this->verifyGuest($shop);
         $draft = $this->postJson(route('public.booking.summary', $shop), $this->payload($service, $barber))->assertOk()->json('draft_id');
         $this->postJson(route('public.booking.store', $shop), ['draft_id' => $draft])->assertOk();
@@ -253,6 +255,7 @@ class PublicBookingTest extends TestCase
         [$shop, $service, $barber] = $this->context();
         $barberUser = User::factory()->create();
         $barber->update(['user_id' => $barberUser->id]);
+        Membership::factory()->for($barberUser)->for($shop)->create(['role' => Membership::ROLE_BARBER]);
         $customerUser = User::factory()->create();
         $this->actingAs($customerUser);
         $summary = $this->postJson(route('public.booking.summary', $shop), $this->payload($service, $barber))->assertOk();
@@ -479,6 +482,7 @@ class PublicBookingTest extends TestCase
         [$shop, $service, $barber] = $this->context();
         $barberUser = User::factory()->create();
         $barber->update(['user_id' => $barberUser->id]);
+        Membership::factory()->for($barberUser)->for($shop)->create(['role' => Membership::ROLE_BARBER]);
         $this->verifyGuest($shop);
         $payload = $this->payload($service, $barber);
         $draft = $this->postJson(route('public.booking.summary', $shop), $payload)->assertOk()->json('draft_id');

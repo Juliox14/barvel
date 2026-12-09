@@ -123,7 +123,7 @@ class AppointmentScheduler
     ): void {
         $errors = [];
 
-        if ($barber->barbershop_id !== $barbershop->id || ! $barber->active) {
+        if ($barber->barbershop_id !== $barbershop->id || ! $barber->isBookable()) {
             $errors['barber'] = ['Selecciona un barbero activo de esta barbería.'];
         }
 

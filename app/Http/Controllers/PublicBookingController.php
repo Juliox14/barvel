@@ -41,7 +41,7 @@ final class PublicBookingController extends Controller
         $today = CarbonImmutable::today($barbershop->timezone);
         $date = $validated['date'] ?? $today->format('Y-m-d');
         $this->ensureDate($barbershop, $date);
-        $barbers = $barbershop->barbers()->where('active', true)->orderBy('display_name')->get();
+        $barbers = $barbershop->barbers()->bookable($barbershop)->orderBy('display_name')->get();
         $barberId = $validated['barber_id'] ?? null;
         $anyBarber = $barberId === 'any';
         abort_if($barberId !== null && ! $anyBarber && ! $barbers->contains('id', (int) $barberId), 404);
@@ -50,7 +50,7 @@ final class PublicBookingController extends Controller
             : $barbershop->services()
                 ->where('active', true)
                 ->whereHas('barbers', function ($query) use ($barberId, $anyBarber, $barbershop): void {
-                    $query->where('barbershop_id', $barbershop->id)->where('active', true);
+                    $query->bookable($barbershop);
                     if (! $anyBarber) {
                         $query->whereKey((int) $barberId);
                     }
@@ -141,7 +141,7 @@ final class PublicBookingController extends Controller
         if ($slot === null) {
             throw ValidationException::withMessages(['slot' => 'Ese horario ya no está disponible para el profesional asignado. Selecciona otro.']);
         }
-        $barber = $barbershop->barbers()->where('active', true)->findOrFail($slot['barber_id']);
+        $barber = $barbershop->barbers()->bookable($barbershop)->findOrFail($slot['barber_id']);
         $price = $priceResolver->resolve($barbershop, $barber, $service);
 
         $draftId = Str::random(64);
@@ -182,7 +182,7 @@ final class PublicBookingController extends Controller
             }
             try {
                 $appointment = DB::transaction(function () use ($barbershop, $availability, $draft, $summary, $account, $startsAt, $scheduler, $history, $guestCustomers, $priceResolver): Appointment {
-                    $barber = $barbershop->barbers()->where('active', true)->find($draft['barber_id']);
+                    $barber = $barbershop->barbers()->bookable($barbershop)->find($draft['barber_id']);
                     $service = $barbershop->services()->where('active', true)->find($draft['service_id']);
                     if ($barber === null || $service === null) {
                         throw ValidationException::withMessages(['slot' => 'El horario o el profesional ya no está disponible. Elige otro horario.']);

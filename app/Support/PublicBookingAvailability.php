@@ -26,7 +26,7 @@ final class PublicBookingAvailability
         }
 
         $barbers = $barbershop->barbers()
-            ->where('active', true)
+            ->bookable($barbershop)
             ->whereHas('services', fn ($query) => $query->whereKey($service->id)->where('active', true))
             ->when($barberId !== null, fn ($query) => $query->whereKey($barberId))
             ->orderBy('id')

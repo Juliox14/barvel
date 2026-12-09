@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Database\Factories\BarberFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -66,5 +68,23 @@ class Barber extends Model
     public function googleCalendarConnection(): HasOne
     {
         return $this->hasOne(BarberGoogleCalendarConnection::class);
+    }
+
+    #[Scope]
+    protected function bookable(Builder $query, Barbershop|int $barbershop): void
+    {
+        $barbershopId = $barbershop instanceof Barbershop ? $barbershop->getKey() : $barbershop;
+
+        $query->where('barbers.barbershop_id', $barbershopId)
+            ->where('active', true)
+            ->whereExists(Membership::query()
+                ->forTenantRole($barbershop, Membership::ROLE_BARBER)
+                ->selectRaw('1')
+                ->whereColumn('memberships.user_id', 'barbers.user_id'));
+    }
+
+    public function isBookable(): bool
+    {
+        return static::query()->whereKey($this->getKey())->bookable($this->barbershop_id)->exists();
     }
 }

@@ -29,6 +29,7 @@ final class TenantAgenda
         Collection $barbers,
         Collection $services,
         array $sortState,
+        bool $personal = false,
     ): array {
         $zone = $barbershop->timezone;
         $selectedDate = CarbonImmutable::parse($date, $zone);
@@ -160,11 +161,11 @@ final class TenantAgenda
             'customers' => $canCreate ? $barbershop->customers()->orderBy('name')->get(['id', 'name'])->toArray() : [],
             'days' => $days,
             'busy' => $busy,
-            'appointments' => $filteredAppointments->map(fn (Appointment $appointment): array => $this->appointmentPayload($appointment, $barbershop, $canManage))->all(),
+            'appointments' => $filteredAppointments->map(fn (Appointment $appointment): array => $this->appointmentPayload($appointment, $barbershop, $canManage, $personal))->all(),
         ];
     }
 
-    private function appointmentPayload(Appointment $appointment, Barbershop $barbershop, bool $canManage): array
+    private function appointmentPayload(Appointment $appointment, Barbershop $barbershop, bool $canManage, bool $personal): array
     {
         $startsAt = $appointment->getRawOriginal('starts_at');
         $endsAt = $appointment->getRawOriginal('ends_at');
@@ -202,10 +203,10 @@ final class TenantAgenda
             'can_no_show' => $appointment->status === Appointment::STATUS_SCHEDULED && $appointment->hasStarted($barbershop->timezone),
             'can_cancel' => $appointment->status === Appointment::STATUS_SCHEDULED,
             'urls' => [
-                'reschedule' => route('tenant.appointments.reschedule', [$barbershop, $appointment], false),
-                'complete' => route('tenant.appointments.complete', [$barbershop, $appointment], false),
-                'no_show' => route('tenant.appointments.no-show', [$barbershop, $appointment], false),
-                'cancel' => route('tenant.appointments.cancel', [$barbershop, $appointment], false),
+                'reschedule' => route($personal ? 'tenant.personal.appointments.reschedule' : 'tenant.appointments.reschedule', [$barbershop, $appointment], false),
+                'complete' => route($personal ? 'tenant.personal.appointments.complete' : 'tenant.appointments.complete', [$barbershop, $appointment], false),
+                'no_show' => route($personal ? 'tenant.personal.appointments.no-show' : 'tenant.appointments.no-show', [$barbershop, $appointment], false),
+                'cancel' => route($personal ? 'tenant.personal.appointments.cancel' : 'tenant.appointments.cancel', [$barbershop, $appointment], false),
             ],
         ];
         if ($canManage) {

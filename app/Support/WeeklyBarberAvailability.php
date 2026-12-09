@@ -14,12 +14,14 @@ use Illuminate\Validation\ValidationException;
 final class WeeklyBarberAvailability
 {
     /** @return array<string, mixed> */
-    public function matrix(Barbershop $barbershop): array
+    public function matrix(Barbershop $barbershop, ?Barber $personalBarber = null): array
     {
+        $this->assertPersonalBarber($barbershop, $personalBarber);
         $days = $barbershop->businessHours()->where('closed', false)
             ->whereNotNull('opens_at')->whereNotNull('closes_at')->get()
             ->sortBy(fn (BusinessHour $day): int => ($day->weekday + 6) % 7)->values();
         $barbers = $barbershop->barbers()->where('active', true)
+            ->when($personalBarber !== null, fn ($query) => $query->whereKey($personalBarber->id))
             ->with('availabilities')->orderBy('id')->get();
 
         return [
@@ -52,8 +54,9 @@ final class WeeklyBarberAvailability
     /** @param array<string, mixed> $input
      * @return array<string, mixed>
      */
-    public function save(Barbershop $barbershop, array $input): array
+    public function save(Barbershop $barbershop, array $input, ?Barber $personalBarber = null): array
     {
+        $this->assertPersonalBarber($barbershop, $personalBarber);
         $validated = Validator::make($input, [
             'version' => ['required', 'string', 'size:64'],
             'confirmation' => ['nullable', 'string', 'size:64'],
@@ -66,8 +69,13 @@ final class WeeklyBarberAvailability
             'rows.*.ends_at' => ['nullable', 'date_format:H:i'],
         ])->validate();
 
-        return DB::transaction(function () use ($barbershop, $validated): array {
-            $barbers = $barbershop->barbers()->where('active', true)->orderBy('id')->lockForUpdate()->get();
+        return DB::transaction(function () use ($barbershop, $validated, $personalBarber): array {
+            $barbers = $barbershop->barbers()->where('active', true)
+                ->when($personalBarber !== null, fn ($query) => $query->whereKey($personalBarber->id))
+                ->orderBy('id')->lockForUpdate()->get();
+            if ($personalBarber !== null && ! $barbers->contains('id', $personalBarber->id)) {
+                abort(404);
+            }
             $days = $barbershop->businessHours()->where('closed', false)
                 ->whereNotNull('opens_at')->whereNotNull('closes_at')->orderBy('weekday')->lockForUpdate()->get();
             $barbers->load('availabilities');
@@ -111,15 +119,16 @@ final class WeeklyBarberAvailability
                 ]);
             }
 
-            return ['message' => 'Horarios semanales guardados.', 'weekly' => $this->matrix($barbershop)];
+            return ['message' => 'Horarios semanales guardados.', 'weekly' => $this->matrix($barbershop, $personalBarber)];
         });
     }
 
     /** @param array<string, mixed> $input
      * @return array<string, mixed>
      */
-    public function savePartial(Barbershop $barbershop, array $input): array
+    public function savePartial(Barbershop $barbershop, array $input, ?Barber $personalBarber = null): array
     {
+        $this->assertPersonalBarber($barbershop, $personalBarber);
         $validated = Validator::make($input, [
             'version' => ['required', 'string', 'size:64'],
             'confirmation' => ['nullable', 'string', 'size:64'],
@@ -132,8 +141,13 @@ final class WeeklyBarberAvailability
             'rows.*.ends_at' => ['nullable', 'date_format:H:i'],
         ])->validate();
 
-        return DB::transaction(function () use ($barbershop, $validated): array {
-            $barbers = $barbershop->barbers()->where('active', true)->orderBy('id')->lockForUpdate()->get();
+        return DB::transaction(function () use ($barbershop, $validated, $personalBarber): array {
+            $barbers = $barbershop->barbers()->where('active', true)
+                ->when($personalBarber !== null, fn ($query) => $query->whereKey($personalBarber->id))
+                ->orderBy('id')->lockForUpdate()->get();
+            if ($personalBarber !== null && ! $barbers->contains('id', $personalBarber->id)) {
+                abort(404);
+            }
             $days = $barbershop->businessHours()->where('closed', false)
                 ->whereNotNull('opens_at')->whereNotNull('closes_at')->orderBy('weekday')->lockForUpdate()->get();
             $barbers->load('availabilities');
@@ -187,8 +201,15 @@ final class WeeklyBarberAvailability
                 ]);
             }
 
-            return ['message' => 'Horarios semanales guardados.', 'weekly' => $this->matrix($barbershop)];
+            return ['message' => 'Horarios semanales guardados.', 'weekly' => $this->matrix($barbershop, $personalBarber)];
         });
+    }
+
+    private function assertPersonalBarber(Barbershop $barbershop, ?Barber $barber): void
+    {
+        if ($barber !== null) {
+            abort_unless($barber->barbershop_id === $barbershop->id && $barber->active, 404);
+        }
     }
 
     /** @param Collection<int, Barber> $barbers

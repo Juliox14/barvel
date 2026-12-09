@@ -13,6 +13,7 @@ use App\Http\Controllers\SecurityAuditLogController;
 use App\Http\Controllers\TenantAppointmentController;
 use App\Http\Controllers\TenantBarberAvailabilityController;
 use App\Http\Controllers\TenantBarberController;
+use App\Http\Controllers\TenantBarberProfileController;
 use App\Http\Controllers\TenantBarberServiceController;
 use App\Http\Controllers\TenantBrandingController;
 use App\Http\Controllers\TenantBusinessHourController;
@@ -80,6 +81,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             Route::post('/barbers', [TenantBarberController::class, 'store'])->name('tenant.barbers.store');
             Route::post('/barbers/invitations', [TenantBarberController::class, 'invite'])->name('tenant.barbers.invitations.store');
             Route::put('/barbers/{barber}', [TenantBarberController::class, 'update'])->name('tenant.barbers.update');
+            Route::put('/my/profile', [TenantBarberProfileController::class, 'update'])->name('tenant.personal.profile.update');
             Route::get('/barber-services/me', [TenantBarberServiceController::class, 'selfEdit'])->name('tenant.barber-services.self.edit');
             Route::put('/barber-services/me', [TenantBarberServiceController::class, 'selfUpdate'])->name('tenant.barber-services.self.update');
             Route::get('/barbers/{barber}/services', [TenantBarberServiceController::class, 'edit'])->name('tenant.barber-services.edit');
@@ -98,6 +100,12 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             Route::post('/services/categories/{serviceCategory}/move-down', [TenantServiceCategoryController::class, 'moveDown'])->name('tenant.service-categories.move-down');
         });
         Route::middleware(EnsureModuleAvailable::class.':appointments')->group(function (): void {
+            Route::get('/my/appointments', [TenantAppointmentController::class, 'personalIndex'])->name('tenant.personal.appointments.index');
+            Route::post('/my/appointments', [TenantAppointmentController::class, 'personalStore'])->name('tenant.personal.appointments.store');
+            Route::put('/my/appointments/{appointment}/reschedule', [TenantAppointmentController::class, 'personalReschedule'])->name('tenant.personal.appointments.reschedule');
+            Route::post('/my/appointments/{appointment}/cancel', [TenantAppointmentController::class, 'personalCancel'])->name('tenant.personal.appointments.cancel');
+            Route::post('/my/appointments/{appointment}/complete', [TenantAppointmentController::class, 'personalComplete'])->name('tenant.personal.appointments.complete');
+            Route::post('/my/appointments/{appointment}/no-show', [TenantAppointmentController::class, 'personalNoShow'])->name('tenant.personal.appointments.no-show');
             Route::post('/customers/{customer}/invitations', [TenantCustomerInvitationController::class, 'store'])->name('tenant.customer-invitations.store');
             Route::get('/appointments', [TenantAppointmentController::class, 'index'])->name('tenant.appointments.index');
             Route::get('/reports/summary', [TenantReportController::class, 'summary'])->name('tenant.reports.summary');
@@ -120,6 +128,11 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             Route::put('/business-hours/{businessHour}', [TenantBusinessHourController::class, 'update'])->name('tenant.business-hours.update');
         });
         Route::middleware(EnsureModuleAvailable::class.':barber-availability')->group(function (): void {
+            Route::get('/my/availability', [TenantBarberAvailabilityController::class, 'personalIndex'])->name('tenant.personal.availability.index');
+            Route::post('/my/availability', [TenantBarberAvailabilityController::class, 'personalStore'])->name('tenant.personal.availability.store');
+            Route::put('/my/availability/week', [TenantBarberAvailabilityController::class, 'personalWeek'])->name('tenant.personal.availability.week');
+            Route::put('/my/availability/week/partial', [TenantBarberAvailabilityController::class, 'personalPartial'])->name('tenant.personal.availability.partial');
+            Route::put('/my/availability/{barberAvailability}', [TenantBarberAvailabilityController::class, 'personalUpdate'])->name('tenant.personal.availability.update');
             Route::get('/barber-availability', [TenantBarberAvailabilityController::class, 'index'])->name('tenant.barber-availability.index');
             Route::post('/barber-availability', [TenantBarberAvailabilityController::class, 'store'])->name('tenant.barber-availability.store');
             Route::put('/barber-availability/week', [TenantBarberAvailabilityController::class, 'week'])->name('tenant.barber-availability.week');

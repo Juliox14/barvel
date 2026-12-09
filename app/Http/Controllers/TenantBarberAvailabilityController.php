@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Support\TableSort;
 use App\Support\TenantDashboard;
 use App\Support\WeeklyBarberAvailability;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,10 +23,23 @@ final class TenantBarberAvailabilityController extends Controller
 {
     public function index(Request $request, Barbershop $barbershop): View
     {
-        $this->authorizeManagement($barbershop);
+        return $this->availabilityView($request, $barbershop, false);
+    }
 
-        /** @var User $user */
+    public function personalIndex(Request $request, Barbershop $barbershop): View
+    {
+        return $this->availabilityView($request, $barbershop, true);
+    }
+
+    private function availabilityView(Request $request, Barbershop $barbershop, bool $personal): View
+    {
         $user = $request->user();
+        abort_unless($user instanceof User, 403);
+        $personalBarber = $personal ? $this->personalBarber($request, $barbershop) : null;
+
+        if (! $personal) {
+            $this->authorizeManagement($barbershop);
+        }
 
         $availabilitySortColumns = [
             'weekday' => 'barber_availabilities.weekday',
@@ -36,42 +50,59 @@ final class TenantBarberAvailabilityController extends Controller
             },
         ];
         $sortState = TableSort::state($request, $availabilitySortColumns, 'weekday');
-        $barbers = $barbershop->barbers()
-            ->with(['user', 'availabilities' => function ($query) use ($availabilitySortColumns, $sortState): void {
-                if ($sortState['requested']) {
-                    TableSort::apply($query->getQuery(), $availabilitySortColumns, $sortState['sort'], $sortState['direction']);
-                } else {
-                    $query->orderBy('weekday')->orderBy('barber_availabilities.id');
-                }
-            }])
-            ->join('users', 'users.id', '=', 'barbers.user_id')
-            ->orderBy('barbers.active', 'desc')
-            ->orderBy('barbers.display_name')
-            ->select('barbers.*')
-            ->get();
-
-        $openBusinessHours = $barbershop->businessHours()
-            ->where('closed', false)
-            ->orderBy('weekday')
-            ->get();
+        $barbers = $personal
+            ? new Collection([$personalBarber->load(['user', 'availabilities'])])
+            : $barbershop->barbers()
+                ->with(['user', 'availabilities' => function ($query) use ($availabilitySortColumns, $sortState): void {
+                    if ($sortState['requested']) {
+                        TableSort::apply($query->getQuery(), $availabilitySortColumns, $sortState['sort'], $sortState['direction']);
+                    } else {
+                        $query->orderBy('weekday')->orderBy('barber_availabilities.id');
+                    }
+                }])
+                ->join('users', 'users.id', '=', 'barbers.user_id')
+                ->orderBy('barbers.active', 'desc')
+                ->orderBy('barbers.display_name')
+                ->select('barbers.*')
+                ->get();
+        $openBusinessHours = $barbershop->businessHours()->where('closed', false)->orderBy('weekday')->get();
 
         return view('tenant.barber-availability-index', [
             'barbershop' => $barbershop,
-            'weekly' => app(WeeklyBarberAvailability::class)->matrix($barbershop),
+            'weekly' => app(WeeklyBarberAvailability::class)->matrix($barbershop, $personalBarber),
             'barbers' => $barbers,
             'sortState' => $sortState,
-            'activeBarbers' => $barbers->where('active', true)->values(),
+            'activeBarbers' => $personal ? $barbers : $barbers->where('active', true)->values(),
             'openBusinessHours' => $openBusinessHours,
             'weekdayLabels' => BusinessHour::weekdayLabels(),
             'roleLabel' => TenantDashboard::roleLabel(TenantDashboard::membershipFor($user, $barbershop)),
-            'canManageMembers' => true,
+            'canManageMembers' => ! $personal,
+            'personalSpace' => $personal,
+            'personalBarber' => $personalBarber,
+            'personalRoutes' => $personal ? $this->personalAvailabilityRoutes($barbershop) : [],
         ]);
+    }
+
+    public function personalWeek(Request $request, Barbershop $barbershop, WeeklyBarberAvailability $availability): JsonResponse
+    {
+        $barber = $this->personalBarber($request, $barbershop);
+        $result = $availability->save($barbershop, $request->all(), $barber);
+
+        return response()->json($result, isset($result['stale']) || isset($result['conflicts']) ? 409 : 200);
     }
 
     public function week(Request $request, Barbershop $barbershop, WeeklyBarberAvailability $availability): JsonResponse
     {
         $this->authorizeManagement($barbershop);
         $result = $availability->save($barbershop, $request->all());
+
+        return response()->json($result, isset($result['stale']) || isset($result['conflicts']) ? 409 : 200);
+    }
+
+    public function personalPartial(Request $request, Barbershop $barbershop, WeeklyBarberAvailability $availability): JsonResponse
+    {
+        $barber = $this->personalBarber($request, $barbershop);
+        $result = $availability->savePartial($barbershop, $request->all(), $barber);
 
         return response()->json($result, isset($result['stale']) || isset($result['conflicts']) ? 409 : 200);
     }
@@ -84,12 +115,21 @@ final class TenantBarberAvailabilityController extends Controller
         return response()->json($result, isset($result['stale']) || isset($result['conflicts']) ? 409 : 200);
     }
 
-    public function store(Request $request, Barbershop $barbershop): RedirectResponse
+    public function personalStore(Request $request, Barbershop $barbershop): RedirectResponse
     {
-        $this->authorizeManagement($barbershop);
+        return $this->store($request, $barbershop, true);
+    }
 
-        $validated = $request->validate($this->rules($barbershop));
-        $barber = $this->validatedActiveBarber($barbershop, (int) $validated['barber_id']);
+    public function store(Request $request, Barbershop $barbershop, bool $personal = false): RedirectResponse
+    {
+        $personalBarber = $personal ? $this->personalBarber($request, $barbershop) : null;
+
+        if (! $personal) {
+            $this->authorizeManagement($barbershop);
+        }
+
+        $validated = $request->validate($this->rules($barbershop, personal: $personal, barber: $personalBarber));
+        $barber = $personalBarber ?? $this->validatedActiveBarber($barbershop, (int) $validated['barber_id']);
         $this->validateBusinessHourBounds($barbershop, (int) $validated['weekday'], $validated['starts_at'], $validated['ends_at']);
 
         $barber->availabilities()->create([
@@ -100,19 +140,28 @@ final class TenantBarberAvailabilityController extends Controller
         ]);
 
         return redirect()
-            ->route('tenant.barber-availability.index', $barbershop)
+            ->route($personal ? 'tenant.personal.availability.index' : 'tenant.barber-availability.index', $barbershop)
             ->with('status', 'Disponibilidad creada correctamente.');
     }
 
-    public function update(Request $request, Barbershop $barbershop, BarberAvailability $barberAvailability): RedirectResponse
+    public function personalUpdate(Request $request, Barbershop $barbershop, BarberAvailability $barberAvailability): RedirectResponse
+    {
+        return $this->update($request, $barbershop, $barberAvailability, true);
+    }
+
+    public function update(Request $request, Barbershop $barbershop, BarberAvailability $barberAvailability, bool $personal = false): RedirectResponse
     {
         $barberAvailability->load('barber');
 
         abort_unless($barberAvailability->barber->barbershop_id === $barbershop->id, 404);
+        $personalBarber = $personal ? $this->personalBarber($request, $barbershop) : null;
+        if ($personal) {
+            abort_unless($barberAvailability->barber_id === $personalBarber->id, 404);
+        } else {
+            $this->authorizeManagement($barbershop);
+        }
 
-        $this->authorizeManagement($barbershop);
-
-        $validated = $request->validate($this->rules($barbershop, $barberAvailability));
+        $validated = $request->validate($this->rules($barbershop, $barberAvailability, $personal));
         $this->validateBusinessHourBounds($barbershop, (int) $validated['weekday'], $validated['starts_at'], $validated['ends_at']);
 
         $barberAvailability->update([
@@ -123,7 +172,7 @@ final class TenantBarberAvailabilityController extends Controller
         ]);
 
         return redirect()
-            ->route('tenant.barber-availability.index', $barbershop)
+            ->route($personal ? 'tenant.personal.availability.index' : 'tenant.barber-availability.index', $barbershop)
             ->with('status', 'Disponibilidad actualizada correctamente.');
     }
 
@@ -148,14 +197,16 @@ final class TenantBarberAvailabilityController extends Controller
     /**
      * @return array<string, array<int, mixed>>
      */
-    private function rules(Barbershop $barbershop, ?BarberAvailability $barberAvailability = null): array
+    private function rules(Barbershop $barbershop, ?BarberAvailability $barberAvailability = null, bool $personal = false, ?Barber $barber = null): array
     {
-        $barberId = $barberAvailability?->barber_id ?? request()->integer('barber_id');
+        $barberId = $barberAvailability?->barber_id ?? ($personal ? $barber?->id : request()->integer('barber_id'));
 
         return [
-            'barber_id' => $barberAvailability === null
-                ? ['required', 'integer', Rule::exists(Barber::class, 'id')]
-                : ['missing'],
+            'barber_id' => $personal
+                ? ['prohibited']
+                : ($barberAvailability === null
+                    ? ['required', 'integer', Rule::exists(Barber::class, 'id')]
+                    : ['missing']),
             'weekday' => [
                 'required',
                 'integer',
@@ -168,6 +219,31 @@ final class TenantBarberAvailabilityController extends Controller
             'starts_at' => ['required', 'date_format:H:i', 'before:ends_at'],
             'ends_at' => ['required', 'date_format:H:i'],
             'active' => [$barberAvailability === null ? 'sometimes' : 'required', 'boolean'],
+        ];
+    }
+
+    private function personalBarber(Request $request, Barbershop $barbershop): Barber
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User, 403);
+        $membership = Membership::query()
+            ->forTenantRole($barbershop, Membership::ROLE_BARBER)
+            ->where('user_id', $user->id)
+            ->first();
+        abort_unless($membership !== null, 403);
+
+        return $barbershop->barbers()->where('user_id', $user->id)->where('active', true)->firstOrFail();
+    }
+
+    /** @return array<string, string> */
+    private function personalAvailabilityRoutes(Barbershop $barbershop): array
+    {
+        return [
+            'index' => route('tenant.personal.availability.index', $barbershop, false),
+            'store' => route('tenant.personal.availability.store', $barbershop, false),
+            'week' => route('tenant.personal.availability.week', $barbershop, false),
+            'partial' => route('tenant.personal.availability.partial', $barbershop, false),
+            'update' => route('tenant.personal.availability.update', [$barbershop, '__availability__'], false),
         ];
     }
 

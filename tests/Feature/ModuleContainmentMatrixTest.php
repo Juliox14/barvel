@@ -36,6 +36,7 @@ class ModuleContainmentMatrixTest extends TestCase
                 'barbers.store' => 'POST',
                 'barbers.invitations.store' => 'POST',
                 'barbers.update' => 'PUT',
+                'personal.profile.update' => 'PUT',
                 'barber-services.self.edit' => 'GET',
                 'barber-services.self.update' => 'PUT',
                 'barber-services.edit' => 'GET',
@@ -54,6 +55,12 @@ class ModuleContainmentMatrixTest extends TestCase
                 'service-categories.move-down' => 'POST',
             ],
             'appointments' => [
+                'personal.appointments.index' => 'GET',
+                'personal.appointments.store' => 'POST',
+                'personal.appointments.reschedule' => 'PUT',
+                'personal.appointments.cancel' => 'POST',
+                'personal.appointments.complete' => 'POST',
+                'personal.appointments.no-show' => 'POST',
                 'appointments.index' => 'GET',
                 'appointments.store' => 'POST',
                 'appointments.restore.show' => 'GET',
@@ -71,7 +78,8 @@ class ModuleContainmentMatrixTest extends TestCase
                 'reports.customers' => 'GET',
             ],
             'business-hours' => ['business-hours.index' => 'GET', 'business-hours.store' => 'POST', 'business-hours.update' => 'PUT'],
-            'barber-availability' => ['barber-availability.index' => 'GET', 'barber-availability.store' => 'POST', 'barber-availability.week' => 'PUT', 'barber-availability.partial' => 'PUT', 'barber-availability.update' => 'PUT'],
+            'barber-availability' => ['personal.availability.index' => 'GET', 'personal.availability.store' => 'POST', 'personal.availability.week' => 'PUT', 'personal.availability.partial' => 'PUT', 'personal.availability.update' => 'PUT',
+                'barber-availability.index' => 'GET', 'barber-availability.store' => 'POST', 'barber-availability.week' => 'PUT', 'barber-availability.partial' => 'PUT', 'barber-availability.update' => 'PUT'],
         ];
 
         foreach ($modules as $module => $routes) {
@@ -100,10 +108,10 @@ class ModuleContainmentMatrixTest extends TestCase
         $otherFixtures = $this->fixtures($otherShop);
         $url = $this->endpoint($name, $shopFixtures);
         $otherUrl = $this->endpoint($name, $otherFixtures);
-        $normalActor = str_contains($name, 'barber-services.self.')
+        $normalActor = str_contains($name, 'personal.') || str_contains($name, 'barber-services.self.')
             ? User::query()->findOrFail($shopFixtures['barber']->user_id)
             : $owner;
-        $otherNormalActor = str_contains($name, 'barber-services.self.')
+        $otherNormalActor = str_contains($name, 'personal.') || str_contains($name, 'barber-services.self.')
             ? User::query()->findOrFail($otherFixtures['barber']->user_id)
             : $owner;
         $this->actingAs($normalActor);
@@ -166,7 +174,7 @@ class ModuleContainmentMatrixTest extends TestCase
         sort($expected);
         sort($actual);
 
-        $this->assertCount(61, $actual);
+        $this->assertCount(75, $actual);
         $this->assertSame($expected, $actual);
     }
 
@@ -253,12 +261,18 @@ class ModuleContainmentMatrixTest extends TestCase
             $before = $this->protectedState();
             $response = $this->json($method, $url);
             $status = $response->getStatusCode();
-            $agendaMutation = in_array($name, ['tenant.appointments.cancel', 'tenant.appointments.complete', 'tenant.appointments.no-show'], true);
+            $agendaMutation = in_array($name, [
+                'tenant.appointments.cancel', 'tenant.appointments.complete', 'tenant.appointments.no-show',
+                'tenant.personal.appointments.cancel', 'tenant.personal.appointments.complete', 'tenant.personal.appointments.no-show',
+            ], true);
             $this->assertContains($status, in_array($method, ['GET', 'HEAD'], true) || $agendaMutation ? [200] : [302, 422]);
             if (in_array($method, ['GET', 'HEAD'], true)) {
                 $response->assertOk();
             }
-            if (in_array($name, ['tenant.members.destroy', 'tenant.appointments.cancel', 'tenant.appointments.complete', 'tenant.appointments.no-show'], true)) {
+            if (in_array($name, [
+                'tenant.members.destroy', 'tenant.appointments.cancel', 'tenant.appointments.complete', 'tenant.appointments.no-show',
+                'tenant.personal.appointments.cancel', 'tenant.personal.appointments.complete', 'tenant.personal.appointments.no-show',
+            ], true)) {
                 if ($agendaMutation) {
                     $response->assertOk()->assertJsonStructure(['message']);
                 } else {

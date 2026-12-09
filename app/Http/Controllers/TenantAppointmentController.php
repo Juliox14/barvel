@@ -7,6 +7,7 @@ use App\Models\Appointment;
 use App\Models\Barber;
 use App\Models\Barbershop;
 use App\Models\Customer;
+use App\Models\Membership;
 use App\Models\Service;
 use App\Models\User;
 use App\Support\AppointmentHistory;
@@ -29,7 +30,12 @@ use Illuminate\View\View;
 
 final class TenantAppointmentController extends Controller
 {
-    public function index(Request $request, Barbershop $barbershop, TenantAgenda $tenantAgenda): View|JsonResponse
+    public function personalIndex(Request $request, Barbershop $barbershop, TenantAgenda $tenantAgenda): View|JsonResponse
+    {
+        return $this->index($request, $barbershop, $tenantAgenda, true);
+    }
+
+    public function index(Request $request, Barbershop $barbershop, TenantAgenda $tenantAgenda, bool $personal = false): View|JsonResponse
     {
         $user = $request->user();
         abort_unless($user instanceof User, 403);
@@ -38,11 +44,11 @@ final class TenantAppointmentController extends Controller
         $isPlatformAdmin = $user->is_platform_admin;
         abort_unless($membership !== null || $isPlatformAdmin, 403);
 
-        $barber = null;
-        $canManageAppointments = $isPlatformAdmin || $membership?->canManageTenant() === true;
-        $canCreateAppointments = $canManageAppointments || $membership?->canWorkAsBarber() === true;
+        $barber = $personal ? $this->personalBarber($request, $barbershop) : null;
+        $canManageAppointments = ! $personal && ($isPlatformAdmin || $membership?->canManageTenant() === true);
+        $canCreateAppointments = $personal || $canManageAppointments || $membership?->canWorkAsBarber() === true;
 
-        if (! $canManageAppointments) {
+        if (! $personal && ! $canManageAppointments) {
             abort_unless($membership?->canWorkAsBarber() === true, 403);
             $barber = $barbershop->barbers()
                 ->where('user_id', $user->id)
@@ -65,7 +71,7 @@ final class TenantAppointmentController extends Controller
         ]);
         $date = $validated['date'] ?? now($barbershop->timezone)->toDateString();
         $view = $validated['view'] ?? 'day';
-        $barberId = isset($validated['barber_id']) ? (int) $validated['barber_id'] : null;
+        $barberId = $personal ? $barber?->id : (isset($validated['barber_id']) ? (int) $validated['barber_id'] : null);
         $serviceId = isset($validated['service_id']) ? (int) $validated['service_id'] : null;
         if ($barberId !== null && ! $canManageAppointments && $barberId !== $barber?->id) {
             abort(403);
@@ -128,6 +134,7 @@ final class TenantAppointmentController extends Controller
             $activeBarbers,
             $activeServices,
             $sortState,
+            $personal,
         );
         if ($request->expectsJson()) {
             return response()->json($agenda);
@@ -148,31 +155,40 @@ final class TenantAppointmentController extends Controller
             'canManageAppointments' => $canManageAppointments,
             'canCreateAppointments' => $canCreateAppointments,
             'barber' => $barber,
+            'personalSpace' => $personal,
+            'personalRoutes' => $personal ? $this->personalAppointmentRoutes($barbershop) : [],
         ]);
     }
 
-    public function store(Request $request, Barbershop $barbershop, AppointmentScheduler $scheduler, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history): RedirectResponse|JsonResponse
+    public function personalStore(Request $request, Barbershop $barbershop, AppointmentScheduler $scheduler, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history): RedirectResponse|JsonResponse
+    {
+        return $this->store($request, $barbershop, $scheduler, $pushDispatcher, $history, true);
+    }
+
+    public function store(Request $request, Barbershop $barbershop, AppointmentScheduler $scheduler, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history, bool $personal = false): RedirectResponse|JsonResponse
     {
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
         $membership = TenantDashboard::membershipFor($user, $barbershop);
-        $canManageAppointments = $user->is_platform_admin || $membership?->canManageTenant() === true;
-        $isBarber = ! $canManageAppointments && $membership?->canWorkAsBarber() === true;
-        abort_unless($canManageAppointments || $isBarber, 403);
+        $canManageAppointments = ! $personal && ($user->is_platform_admin || $membership?->canManageTenant() === true);
+        $isBarber = $personal || (! $canManageAppointments && $membership?->canWorkAsBarber() === true);
+        abort_unless($personal || $canManageAppointments || $isBarber, 403);
 
-        $barber = $isBarber && ! $canManageAppointments
-            ? $barbershop->barbers()->where('user_id', $user->id)->where('active', true)->firstOrFail()
-            : null;
+        $barber = $personal
+            ? $this->personalBarber($request, $barbershop)
+            : ($isBarber && ! $canManageAppointments
+                ? $barbershop->barbers()->where('user_id', $user->id)->where('active', true)->firstOrFail()
+                : null);
 
         $validated = $request->validate([
-            'barber_id' => $canManageAppointments ? [
+            'barber_id' => $personal ? ['prohibited'] : ($canManageAppointments ? [
                 'required',
                 'integer',
                 Rule::exists(Barber::class, 'id')->where(fn ($query) => $query
                     ->where('barbershop_id', $barbershop->id)
                     ->where('active', true)),
-            ] : ['prohibited'],
+            ] : ['prohibited']),
 
             'service_id' => [
                 'required',
@@ -237,26 +253,31 @@ final class TenantAppointmentController extends Controller
         }
 
         return redirect()
-            ->route('tenant.appointments.index', ['barbershop' => $barbershop, 'date' => substr($validated['starts_at'], 0, 10)])
+            ->route($personal ? 'tenant.personal.appointments.index' : 'tenant.appointments.index', ['barbershop' => $barbershop, 'date' => substr($validated['starts_at'], 0, 10)])
             ->with('status', 'Cita creada correctamente.');
     }
 
-    public function reschedule(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentScheduler $scheduler, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history): RedirectResponse|JsonResponse
+    public function personalReschedule(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentScheduler $scheduler, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history): RedirectResponse|JsonResponse
     {
-        $appointment = $this->authorizeAppointmentAction($request, $barbershop, $appointment);
+        return $this->reschedule($request, $barbershop, $appointment, $scheduler, $pushDispatcher, $history, true);
+    }
+
+    public function reschedule(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentScheduler $scheduler, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history, bool $personal = false): RedirectResponse|JsonResponse
+    {
+        $appointment = $this->authorizeAppointmentAction($request, $barbershop, $appointment, $personal);
         $user = $request->user();
-        $canManageAppointments = $user->is_platform_admin
-            || TenantDashboard::membershipFor($user, $barbershop)?->canManageTenant() === true;
-        if (! $canManageAppointments && is_numeric($request->input('barber_id'))) {
+        $canManageAppointments = ! $personal && ($user->is_platform_admin
+            || TenantDashboard::membershipFor($user, $barbershop)?->canManageTenant() === true);
+        if (! $personal && ! $canManageAppointments && is_numeric($request->input('barber_id'))) {
             $requestedBarber = $barbershop->barbers()->whereKey((int) $request->input('barber_id'))->first();
             abort_if($requestedBarber !== null && $requestedBarber->id !== $appointment->barber_id, 403);
         }
         $validated = $request->validate([
             'starts_at' => ['required', 'date_format:Y-m-d\\TH:i'],
-            'barber_id' => $canManageAppointments ? [
+            'barber_id' => $personal ? ['prohibited'] : ($canManageAppointments ? [
                 'sometimes', 'required', 'integer', Rule::exists(Barber::class, 'id')->where(fn ($query) => $query
                     ->where('barbershop_id', $barbershop->id)->where('active', true)),
-            ] : ['sometimes'],
+            ] : ['sometimes']),
         ]);
         $targetBarber = $canManageAppointments && isset($validated['barber_id'])
             ? $barbershop->barbers()->whereKey($validated['barber_id'])->where('active', true)->firstOrFail()
@@ -291,7 +312,7 @@ final class TenantAppointmentController extends Controller
         }
 
         return redirect()
-            ->route('tenant.appointments.index', ['barbershop' => $barbershop, 'date' => substr($validated['starts_at'], 0, 10)])
+            ->route($personal ? 'tenant.personal.appointments.index' : 'tenant.appointments.index', ['barbershop' => $barbershop, 'date' => substr($validated['starts_at'], 0, 10)])
             ->with('status', 'Cita reprogramada correctamente.');
     }
 
@@ -334,9 +355,19 @@ final class TenantAppointmentController extends Controller
             ->with('status', 'La cita se recuperó desde el historial.');
     }
 
+    public function personalCancel(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history): RedirectResponse|JsonResponse
+    {
+        return $this->transition($request, $barbershop, $appointment, Appointment::STATUS_CANCELLED, 'Cita cancelada.', $pushDispatcher, $history, true);
+    }
+
     public function cancel(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history): RedirectResponse|JsonResponse
     {
         return $this->transition($request, $barbershop, $appointment, Appointment::STATUS_CANCELLED, 'Cita cancelada.', $pushDispatcher, $history);
+    }
+
+    public function personalComplete(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentHistory $history): RedirectResponse|JsonResponse
+    {
+        return $this->transition($request, $barbershop, $appointment, Appointment::STATUS_COMPLETED, 'Cita marcada como completada.', null, $history, true);
     }
 
     public function complete(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentHistory $history): RedirectResponse|JsonResponse
@@ -344,14 +375,19 @@ final class TenantAppointmentController extends Controller
         return $this->transition($request, $barbershop, $appointment, Appointment::STATUS_COMPLETED, 'Cita marcada como completada.', null, $history);
     }
 
+    public function personalNoShow(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentHistory $history): RedirectResponse|JsonResponse
+    {
+        return $this->transition($request, $barbershop, $appointment, Appointment::STATUS_NO_SHOW, 'Cita marcada como no asistió.', null, $history, true);
+    }
+
     public function noShow(Request $request, Barbershop $barbershop, Appointment $appointment, AppointmentHistory $history): RedirectResponse|JsonResponse
     {
         return $this->transition($request, $barbershop, $appointment, Appointment::STATUS_NO_SHOW, 'Cita marcada como no asistió.', null, $history);
     }
 
-    private function transition(Request $request, Barbershop $barbershop, Appointment $appointment, string $status, string $message, ?AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history): RedirectResponse|JsonResponse
+    private function transition(Request $request, Barbershop $barbershop, Appointment $appointment, string $status, string $message, ?AppointmentPushDispatcher $pushDispatcher, AppointmentHistory $history, bool $personal = false): RedirectResponse|JsonResponse
     {
-        $appointment = $this->authorizeAppointmentAction($request, $barbershop, $appointment);
+        $appointment = $this->authorizeAppointmentAction($request, $barbershop, $appointment, $personal);
 
         DB::transaction(function () use ($appointment, $barbershop, $status, $history, $request): void {
             Barber::query()->whereKey($appointment->barber_id)->lockForUpdate()->firstOrFail();
@@ -377,7 +413,7 @@ final class TenantAppointmentController extends Controller
         }
 
         return redirect()
-            ->route('tenant.appointments.index', ['barbershop' => $barbershop, 'date' => $appointment->starts_at->toDateString()])
+            ->route($personal ? 'tenant.personal.appointments.index' : 'tenant.appointments.index', ['barbershop' => $barbershop, 'date' => $appointment->starts_at->toDateString()])
             ->with('status', $message);
     }
 
@@ -395,16 +431,21 @@ final class TenantAppointmentController extends Controller
         return [$appointment, $user];
     }
 
-    private function authorizeAppointmentAction(Request $request, Barbershop $barbershop, Appointment $appointment): Appointment
+    private function authorizeAppointmentAction(Request $request, Barbershop $barbershop, Appointment $appointment, bool $personal = false): Appointment
     {
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        $appointment = $barbershop->appointments()->whereKey($appointment->id)->firstOrFail();
+        if ($personal) {
+            $barber = $this->personalBarber($request, $barbershop);
+            $appointment = $barbershop->appointments()->whereKey($appointment->id)->where('barber_id', $barber->id)->firstOrFail();
+        } else {
+            $appointment = $barbershop->appointments()->whereKey($appointment->id)->firstOrFail();
+        }
         $membership = TenantDashboard::membershipFor($user, $barbershop);
-        $canManageAppointments = $user->is_platform_admin || $membership?->canManageTenant() === true;
+        $canManageAppointments = ! $personal && ($user->is_platform_admin || $membership?->canManageTenant() === true);
 
-        if (! $canManageAppointments) {
+        if (! $personal && ! $canManageAppointments) {
             abort_unless($membership?->canWorkAsBarber() === true, 403);
             $barber = $barbershop->barbers()->where('user_id', $user->id)->where('active', true)->firstOrFail();
             abort_unless($appointment->barber_id === $barber->id, 403);
@@ -413,5 +454,35 @@ final class TenantAppointmentController extends Controller
         abort_unless($appointment->status === Appointment::STATUS_SCHEDULED, 404);
 
         return $appointment;
+    }
+
+    private function personalBarber(Request $request, Barbershop $barbershop): Barber
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User, 403);
+
+        $membership = Membership::query()
+            ->forTenantRole($barbershop, Membership::ROLE_BARBER)
+            ->where('user_id', $user->id)
+            ->first();
+        abort_unless($membership !== null, 403);
+
+        return $barbershop->barbers()
+            ->where('user_id', $user->id)
+            ->where('active', true)
+            ->firstOrFail();
+    }
+
+    /** @return array<string, string> */
+    private function personalAppointmentRoutes(Barbershop $barbershop): array
+    {
+        return [
+            'index' => route('tenant.personal.appointments.index', $barbershop, false),
+            'store' => route('tenant.personal.appointments.store', $barbershop, false),
+            'reschedule' => route('tenant.personal.appointments.reschedule', [$barbershop, '__appointment__'], false),
+            'cancel' => route('tenant.personal.appointments.cancel', [$barbershop, '__appointment__'], false),
+            'complete' => route('tenant.personal.appointments.complete', [$barbershop, '__appointment__'], false),
+            'noShow' => route('tenant.personal.appointments.no-show', [$barbershop, '__appointment__'], false),
+        ];
     }
 }

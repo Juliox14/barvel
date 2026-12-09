@@ -653,7 +653,7 @@ final class TenantDashboardData
     private function canCreateAppointments(?Membership $membership, User $user, ?Barber $personalBarber): bool
     {
         return $user->is_platform_admin
-            || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true)
-            || ($membership?->role === Membership::ROLE_BARBER && $personalBarber !== null);
+            || $membership?->canManageTenant() === true
+            || ($membership?->canWorkAsBarber() === true && $personalBarber !== null);
     }
 }

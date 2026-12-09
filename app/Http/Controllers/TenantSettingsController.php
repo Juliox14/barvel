@@ -50,10 +50,9 @@ final class TenantSettingsController extends Controller
             return;
         }
 
-        $canManage = $user->memberships()
-            ->where('barbershop_id', $barbershop->id)
-            ->where('status', Membership::STATUS_ACTIVE)
-            ->whereIn('role', [Membership::ROLE_OWNER, Membership::ROLE_ADMIN])
+        $canManage = Membership::query()
+            ->forTenantRole($barbershop, Membership::ROLE_ADMIN)
+            ->where('user_id', $user->id)
             ->exists();
 
         abort_unless($canManage, 403);

@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use App\Models\Barber;
 use App\Models\Barbershop;
-use App\Models\Membership;
 use App\Models\Service;
 use App\Models\User;
 use App\Support\TenantDashboard;
@@ -30,7 +29,7 @@ class TenantReportRequest extends FormRequest
 
         $membership = TenantDashboard::membershipFor($user, $barbershop);
 
-        return in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
+        return $membership?->canManageTenant() === true;
     }
 
     protected function prepareForValidation(): void

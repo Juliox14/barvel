@@ -90,7 +90,8 @@ final class BarberGoogleCalendarController extends Controller
             ->first();
         $barbershop = Barbershop::query()->find($pending['barbershop_id'] ?? 0);
 
-        if ($barber === null || $barbershop === null) {
+        if ($barber === null || $barbershop === null
+            || ! TenantDashboard::membershipFor($request->user(), $barbershop)?->canWorkAsBarber()) {
             return $this->fallback('No se pudo validar tu perfil de barbero para esta conexión.');
         }
         $currentConnectionFingerprint = $this->connectionFingerprint($barber->googleCalendarConnection);
@@ -150,7 +151,8 @@ final class BarberGoogleCalendarController extends Controller
                 ->with('calendar_error', 'No se pudo preparar tu calendario de '.config('app.name').'. Inténtalo más tarde.');
         }
 
-        if (! TenantDashboard::canUseTenantDashboard($user, $barbershop)) {
+        if (! TenantDashboard::canUseTenantDashboard($user, $barbershop)
+            || ! TenantDashboard::membershipFor($user, $barbershop)?->canWorkAsBarber()) {
             return $this->fallback('Ya no tienes acceso a esta barbería. Inicia una nueva solicitud desde tu panel.');
         }
 
@@ -230,6 +232,8 @@ final class BarberGoogleCalendarController extends Controller
     {
         $user = $request->user();
         abort_unless($user instanceof User, 403);
+
+        abort_unless(TenantDashboard::membershipFor($user, $barbershop)?->canWorkAsBarber() === true, 403);
 
         return Barber::query()
             ->where('barbershop_id', $barbershop->getKey())

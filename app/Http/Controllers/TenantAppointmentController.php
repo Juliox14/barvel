@@ -7,7 +7,6 @@ use App\Models\Appointment;
 use App\Models\Barber;
 use App\Models\Barbershop;
 use App\Models\Customer;
-use App\Models\Membership;
 use App\Models\Service;
 use App\Models\User;
 use App\Support\AppointmentHistory;
@@ -40,11 +39,11 @@ final class TenantAppointmentController extends Controller
         abort_unless($membership !== null || $isPlatformAdmin, 403);
 
         $barber = null;
-        $canManageAppointments = $isPlatformAdmin || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
-        $canCreateAppointments = $canManageAppointments || $membership?->role === Membership::ROLE_BARBER;
+        $canManageAppointments = $isPlatformAdmin || $membership?->canManageTenant() === true;
+        $canCreateAppointments = $canManageAppointments || $membership?->canWorkAsBarber() === true;
 
         if (! $canManageAppointments) {
-            abort_unless($membership?->role === Membership::ROLE_BARBER, 403);
+            abort_unless($membership?->canWorkAsBarber() === true, 403);
             $barber = $barbershop->barbers()
                 ->where('user_id', $user->id)
                 ->where('active', true)
@@ -158,8 +157,8 @@ final class TenantAppointmentController extends Controller
         abort_unless($user instanceof User, 403);
 
         $membership = TenantDashboard::membershipFor($user, $barbershop);
-        $canManageAppointments = $user->is_platform_admin || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
-        $isBarber = $membership?->role === Membership::ROLE_BARBER;
+        $canManageAppointments = $user->is_platform_admin || $membership?->canManageTenant() === true;
+        $isBarber = ! $canManageAppointments && $membership?->canWorkAsBarber() === true;
         abort_unless($canManageAppointments || $isBarber, 403);
 
         $barber = $isBarber && ! $canManageAppointments
@@ -246,11 +245,8 @@ final class TenantAppointmentController extends Controller
     {
         $appointment = $this->authorizeAppointmentAction($request, $barbershop, $appointment);
         $user = $request->user();
-        $canManageAppointments = $user->is_platform_admin || in_array(
-            TenantDashboard::membershipFor($user, $barbershop)?->role,
-            [Membership::ROLE_OWNER, Membership::ROLE_ADMIN],
-            true,
-        );
+        $canManageAppointments = $user->is_platform_admin
+            || TenantDashboard::membershipFor($user, $barbershop)?->canManageTenant() === true;
         if (! $canManageAppointments && is_numeric($request->input('barber_id'))) {
             $requestedBarber = $barbershop->barbers()->whereKey((int) $request->input('barber_id'))->first();
             abort_if($requestedBarber !== null && $requestedBarber->id !== $appointment->barber_id, 403);
@@ -393,7 +389,7 @@ final class TenantAppointmentController extends Controller
 
         $appointment = $barbershop->appointments()->whereKey($appointment->id)->firstOrFail();
         $membership = TenantDashboard::membershipFor($user, $barbershop);
-        $canRestore = $user->is_platform_admin || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
+        $canRestore = $user->is_platform_admin || $membership?->canManageTenant() === true;
         abort_unless($canRestore, 403);
 
         return [$appointment, $user];
@@ -406,10 +402,10 @@ final class TenantAppointmentController extends Controller
 
         $appointment = $barbershop->appointments()->whereKey($appointment->id)->firstOrFail();
         $membership = TenantDashboard::membershipFor($user, $barbershop);
-        $canManageAppointments = $user->is_platform_admin || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
+        $canManageAppointments = $user->is_platform_admin || $membership?->canManageTenant() === true;
 
         if (! $canManageAppointments) {
-            abort_unless($membership?->role === Membership::ROLE_BARBER, 403);
+            abort_unless($membership?->canWorkAsBarber() === true, 403);
             $barber = $barbershop->barbers()->where('user_id', $user->id)->where('active', true)->firstOrFail();
             abort_unless($appointment->barber_id === $barber->id, 403);
         }

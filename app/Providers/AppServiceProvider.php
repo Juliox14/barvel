@@ -54,7 +54,7 @@ class AppServiceProvider extends ServiceProvider
                 : null;
             $canViewCustomers = $barbershop instanceof Barbershop
                 && $user instanceof User
-                && ($user->is_platform_admin || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN, Membership::ROLE_BARBER], true));
+                && ($user->is_platform_admin || $membership !== null);
             $barber = $barbershop instanceof Barbershop && $user instanceof User
                 ? Barber::query()
                     ->with('googleCalendarConnection')

@@ -15,10 +15,9 @@ class UpdateTenantSettingsRequest extends FormRequest
 
         return $barbershop instanceof Barbershop
             && $user !== null
-            && ($user->is_platform_admin || $user->memberships()
-                ->where('barbershop_id', $barbershop->id)
-                ->where('status', Membership::STATUS_ACTIVE)
-                ->whereIn('role', [Membership::ROLE_OWNER, Membership::ROLE_ADMIN])
+            && ($user->is_platform_admin || Membership::query()
+                ->forTenantRole($barbershop, Membership::ROLE_ADMIN)
+                ->where('user_id', $user->id)
                 ->exists());
     }
 

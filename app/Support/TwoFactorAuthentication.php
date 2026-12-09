@@ -26,7 +26,10 @@ final class TwoFactorAuthentication
             || in_array($user->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true)
             || $user->memberships()
                 ->where('status', Membership::STATUS_ACTIVE)
-                ->whereIn('role', [Membership::ROLE_OWNER, Membership::ROLE_ADMIN])
+                ->where(function ($query): void {
+                    $query->whereIn('role', [Membership::ROLE_OWNER, Membership::ROLE_ADMIN])
+                        ->orWhereHas('additionalRoles', fn ($roles) => $roles->where('role', Membership::ROLE_ADMIN));
+                })
                 ->exists();
     }
 

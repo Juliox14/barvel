@@ -4,7 +4,6 @@ namespace App\Jobs;
 
 use App\Models\Appointment;
 use App\Models\Barber;
-use App\Models\Membership;
 use App\Models\PushSubscription;
 use App\Models\User;
 use App\Support\TenantDashboard;
@@ -64,7 +63,7 @@ final class SendAppointmentPush implements ShouldQueue
         $recipient = User::query()->find($this->recipientUserId);
         $membership = $recipient === null ? null : TenantDashboard::membershipFor($recipient, $appointment->barbershop);
 
-        if ($membership?->role !== Membership::ROLE_BARBER) {
+        if ($membership?->canWorkAsBarber() !== true) {
             return;
         }
 

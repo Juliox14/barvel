@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Barber;
 use App\Models\Barbershop;
-use App\Models\Membership;
 use App\Models\PushSubscription;
 use App\Models\User;
 use App\Support\PushEndpoint;
@@ -134,7 +133,7 @@ class PushSubscriptionController extends Controller
     {
         $membership = TenantDashboard::membershipFor($user, $barbershop);
 
-        return $membership?->role === Membership::ROLE_BARBER
+        return $membership?->canWorkAsBarber() === true
             && Barber::query()
                 ->where('barbershop_id', $barbershop->id)
                 ->where('user_id', $user->id)

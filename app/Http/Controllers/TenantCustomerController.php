@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Barber;
 use App\Models\Barbershop;
-use App\Models\Membership;
 use App\Models\User;
 use App\Support\TableSort;
 use App\Support\TenantDashboard;
@@ -19,7 +18,7 @@ final class TenantCustomerController extends Controller
         $user = $request->user();
         $membership = TenantDashboard::membershipFor($user, $barbershop);
 
-        if (! $user->is_platform_admin && $membership?->role === Membership::ROLE_BARBER) {
+        if (! $user->is_platform_admin && ! $membership?->canManageTenant() && $membership?->canWorkAsBarber()) {
             $barber = Barber::query()
                 ->where('barbershop_id', $barbershop->id)
                 ->where('user_id', $user->id)
@@ -42,7 +41,7 @@ final class TenantCustomerController extends Controller
         }
 
         abort_unless(
-            $user->is_platform_admin || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true),
+            $user->is_platform_admin || $membership?->canManageTenant() === true,
             403,
         );
 

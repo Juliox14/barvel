@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Barbershop;
-use App\Models\Membership;
 use App\Models\User;
 use App\Notifications\CustomerHistoryInvitation;
 use App\Support\CustomerInvitationService;
@@ -22,11 +21,10 @@ final class TenantCustomerInvitationController extends Controller
         abort_unless($user instanceof User, 403);
 
         $membership = TenantDashboard::membershipFor($user, $barbershop);
-        $canManageCustomers = $user->is_platform_admin
-            || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
+        $canManageCustomers = $user->is_platform_admin || $membership?->canManageTenant() === true;
 
         if (! $canManageCustomers) {
-            abort_unless($membership?->role === Membership::ROLE_BARBER, 403);
+            abort_unless($membership?->canWorkAsBarber() === true, 403);
             $barber = $barbershop->barbers()
                 ->where('user_id', $user->id)
                 ->where('active', true)

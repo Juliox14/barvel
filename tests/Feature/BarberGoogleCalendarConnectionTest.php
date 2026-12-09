@@ -9,6 +9,7 @@ use App\Models\Barber;
 use App\Models\BarberGoogleCalendarConnection;
 use App\Models\Barbershop;
 use App\Models\Membership;
+use App\Models\MembershipRole;
 use App\Models\User;
 use App\Support\GoogleCalendarDispatcher;
 use App\Support\GoogleCalendarSync;
@@ -539,6 +540,8 @@ class BarberGoogleCalendarConnectionTest extends TestCase
     {
         $barbershop = Barbershop::factory()->create();
         $owner = $this->createMember($barbershop, Membership::ROLE_OWNER);
+        $ownerMembership = Membership::query()->where('user_id', $owner->id)->where('barbershop_id', $barbershop->id)->firstOrFail();
+        MembershipRole::query()->create(['membership_id' => $ownerMembership->id, 'role' => Membership::ROLE_BARBER]);
         $otherBarber = $this->createBarber($barbershop);
 
         $this->actingAs($owner)
@@ -555,6 +558,8 @@ class BarberGoogleCalendarConnectionTest extends TestCase
         ]);
         $barbershop = Barbershop::factory()->create();
         $owner = $this->createMember($barbershop, Membership::ROLE_OWNER);
+        $ownerMembership = Membership::query()->where('user_id', $owner->id)->where('barbershop_id', $barbershop->id)->firstOrFail();
+        MembershipRole::query()->create(['membership_id' => $ownerMembership->id, 'role' => Membership::ROLE_BARBER]);
         Barber::factory()->for($barbershop)->for($owner, 'user')->create();
 
         $response = $this->actingAs($owner)->post(route('tenant.google-calendar.connect', $barbershop, false));

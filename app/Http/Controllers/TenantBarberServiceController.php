@@ -6,6 +6,7 @@ use App\Http\Requests\UpdateBarberServicePricesRequest;
 use App\Models\Barber;
 use App\Models\Barbershop;
 use App\Models\Membership;
+use App\Support\TenantDashboard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -15,6 +16,8 @@ final class TenantBarberServiceController extends Controller
 {
     public function selfEdit(Request $request, Barbershop $barbershop): View
     {
+        abort_unless(TenantDashboard::membershipFor($request->user(), $barbershop)?->canWorkAsBarber() === true, 403);
+
         $barber = Barber::query()
             ->where('barbershop_id', $barbershop->id)
             ->where('user_id', $request->user()->id)
@@ -25,6 +28,8 @@ final class TenantBarberServiceController extends Controller
 
     public function selfUpdate(UpdateBarberServicePricesRequest $request, Barbershop $barbershop): RedirectResponse
     {
+        abort_unless(TenantDashboard::membershipFor($request->user(), $barbershop)?->canWorkAsBarber() === true, 403);
+
         $barber = Barber::query()
             ->where('barbershop_id', $barbershop->id)
             ->where('user_id', $request->user()->id)
@@ -116,10 +121,9 @@ final class TenantBarberServiceController extends Controller
             return;
         }
 
-        $canManage = $user->memberships()
-            ->where('barbershop_id', $barbershop->id)
-            ->where('status', Membership::STATUS_ACTIVE)
-            ->whereIn('role', [Membership::ROLE_OWNER, Membership::ROLE_ADMIN])
+        $canManage = Membership::query()
+            ->forTenantRole($barbershop, Membership::ROLE_ADMIN)
+            ->where('user_id', $user->id)
             ->exists();
 
         abort_unless($canManage, 403);

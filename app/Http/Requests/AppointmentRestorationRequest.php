@@ -3,7 +3,6 @@
 namespace App\Http\Requests;
 
 use App\Models\Barbershop;
-use App\Models\Membership;
 use App\Models\User;
 use App\Support\TenantDashboard;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -23,8 +22,7 @@ class AppointmentRestorationRequest extends FormRequest
 
         $membership = TenantDashboard::membershipFor($user, $barbershop);
 
-        return $user->is_platform_admin
-            || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
+        return $user->is_platform_admin || $membership?->canManageTenant() === true;
     }
 
     /**

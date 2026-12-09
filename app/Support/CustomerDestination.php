@@ -92,6 +92,6 @@ final class CustomerDestination
 
     public static function isStaffMembership(?Membership $membership): bool
     {
-        return in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN, Membership::ROLE_BARBER], true);
+        return $membership !== null;
     }
 }

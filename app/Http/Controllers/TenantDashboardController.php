@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Barber;
 use App\Models\Barbershop;
-use App\Models\Membership;
 use App\Models\User;
 use App\Support\TenantDashboard;
 use App\Support\TenantDashboardData;
@@ -22,8 +21,7 @@ final class TenantDashboardController extends Controller
             'view' => ['sometimes', 'string', Rule::in(['business', 'personal'])],
         ]);
         $membership = TenantDashboard::membershipFor($user, $barbershop);
-        $canManageMembers = $user->is_platform_admin
-            || in_array($membership?->role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN], true);
+        $canManageMembers = $user->is_platform_admin || $membership?->canManageTenant() === true;
         $personalBarber = Barber::query()
             ->where('barbershop_id', $barbershop->id)
             ->where('user_id', $user->id)
@@ -35,7 +33,7 @@ final class TenantDashboardController extends Controller
         if ($mode === 'business') {
             abort_unless($canManageMembers, 403);
         } else {
-            abort_unless($canManageMembers || $membership?->role === Membership::ROLE_BARBER, 403);
+            abort_unless($canManageMembers || $membership?->canWorkAsBarber() === true, 403);
             abort_unless(! $canManageMembers || $personalBarber !== null, 403);
         }
 

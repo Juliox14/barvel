@@ -18,6 +18,7 @@ class UpdateBarberServicePricesRequest extends FormRequest
             && Barber::query()
                 ->where('barbershop_id', $barbershop->id)
                 ->where('user_id', $this->user()?->id)
+                ->where('active', true)
                 ->exists();
     }
 
@@ -56,6 +57,7 @@ class UpdateBarberServicePricesRequest extends FormRequest
             $barber = Barber::query()
                 ->where('barbershop_id', $barbershop->id)
                 ->where('user_id', $this->user()->id)
+                ->where('active', true)
                 ->firstOrFail();
             $prices = $this->input('service_prices');
 

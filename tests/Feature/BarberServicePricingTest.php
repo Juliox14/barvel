@@ -250,6 +250,30 @@ class BarberServicePricingTest extends TestCase
             ->assertDontSee('name="service_prices['.$service->id.']"', false);
     }
 
+    public function test_inactive_professional_profile_cannot_view_or_update_personal_services(): void
+    {
+        [$barbershop, $barber, $service] = $this->shopWithAssignedServices(true);
+        $barber->update(['active' => false]);
+        $barber->services()->updateExistingPivot($service->id, ['price_override' => '17.50']);
+
+        $this->actingAs($barber->user)
+            ->get(route('tenant.barber-services.self.edit', $barbershop, false))
+            ->assertNotFound();
+
+        $this->actingAs($barber->user)
+            ->put(route('tenant.barber-services.self.update', $barbershop, false), [
+                'service_ids' => [],
+                'service_prices' => [$service->id => '99.00'],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('barber_service', [
+            'barber_id' => $barber->id,
+            'service_id' => $service->id,
+            'price_override' => '17.50',
+        ]);
+    }
+
     /** @return array{Barbershop, Barber, Service, Service} */
     private function shopWithAssignedServices(bool $enabled): array
     {

@@ -21,6 +21,7 @@ final class TenantBarberServiceController extends Controller
         $barber = Barber::query()
             ->where('barbershop_id', $barbershop->id)
             ->where('user_id', $request->user()->id)
+            ->where('active', true)
             ->firstOrFail();
 
         return $this->editView($barbershop, $barber, false);
@@ -33,6 +34,7 @@ final class TenantBarberServiceController extends Controller
         $barber = Barber::query()
             ->where('barbershop_id', $barbershop->id)
             ->where('user_id', $request->user()->id)
+            ->where('active', true)
             ->firstOrFail();
 
         return $this->save($request, $barbershop, $barber, false);

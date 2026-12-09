@@ -7,6 +7,7 @@ use App\Models\Barbershop;
 use App\Models\Membership;
 use App\Models\User;
 use App\Notifications\BarberAccountInvitation;
+use App\Support\BarberRoleLifecycle;
 use App\Support\TableSort;
 use App\Support\TenantDashboard;
 use Illuminate\Database\QueryException;
@@ -82,7 +83,23 @@ final class TenantBarberController extends Controller
         $this->validateUniqueProfile($barbershop, (int) $validated['user_id']);
 
         try {
-            DB::transaction(function () use ($barbershop, $validated): void {
+            DB::transaction(function () use ($barbershop, $validated, $request): void {
+                $barbershop->newQuery()->whereKey($barbershop->id)->lockForUpdate()->firstOrFail();
+                $membership = Membership::query()
+                    ->where('barbershop_id', $barbershop->id)
+                    ->where('user_id', (int) $validated['user_id'])
+                    ->where('status', Membership::STATUS_ACTIVE)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $isOwnerActor = $this->isActiveOwner($request->user(), $barbershop);
+                if ($membership->canManageTenant() && ! $isOwnerActor && ! $request->user()?->is_platform_admin) {
+                    abort(403);
+                }
+
+                if (! $membership->canWorkAsBarber()) {
+                    $membership->additionalRoles()->create(['role' => Membership::ROLE_BARBER]);
+                }
+
                 Barber::query()->create([
                     'barbershop_id' => $barbershop->id,
                     'user_id' => (int) $validated['user_id'],
@@ -144,7 +161,7 @@ final class TenantBarberController extends Controller
             ->with('status', 'Cuenta y perfil creados. Se generó una invitación para '.$barberUser->email.'.');
     }
 
-    public function update(Request $request, Barbershop $barbershop, Barber $barber): RedirectResponse
+    public function update(Request $request, Barbershop $barbershop, Barber $barber, BarberRoleLifecycle $barberLifecycle): RedirectResponse
     {
         abort_unless($barber->barbershop_id === $barbershop->id, 404);
 
@@ -154,11 +171,30 @@ final class TenantBarberController extends Controller
             'display_name' => ['required', 'string', 'max:255'],
             'active' => ['required', 'boolean'],
         ]);
+        DB::transaction(function () use ($barbershop, $barber, $validated, $barberLifecycle, $request): void {
+            $barbershop->newQuery()->whereKey($barbershop->id)->lockForUpdate()->firstOrFail();
+            $membership = Membership::query()
+                ->where('barbershop_id', $barbershop->id)
+                ->where('user_id', $barber->user_id)
+                ->lockForUpdate()
+                ->first();
+            $currentBarber = Barber::query()->where('barbershop_id', $barbershop->id)->whereKey($barber->id)->lockForUpdate()->firstOrFail();
+            $isOwnerActor = $this->isActiveOwner($request->user(), $barbershop);
 
-        $barber->update([
-            'display_name' => $validated['display_name'],
-            'active' => (bool) $validated['active'],
-        ]);
+            if ($membership?->canManageTenant()
+                && (bool) $validated['active'] !== $currentBarber->active
+                && ! $isOwnerActor) {
+                abort(403);
+            }
+            if (! $validated['active'] && $currentBarber->active) {
+                $barberLifecycle->ensureCanStopWorking($barbershop, $currentBarber, 'appointments');
+            }
+
+            $currentBarber->update([
+                'display_name' => $validated['display_name'],
+                'active' => (bool) $validated['active'],
+            ]);
+        });
 
         return redirect()
             ->route('tenant.barbers.index', $barbershop)
@@ -175,13 +211,21 @@ final class TenantBarberController extends Controller
             return;
         }
 
-        $canManage = $user->memberships()
-            ->where('barbershop_id', $barbershop->id)
-            ->where('status', Membership::STATUS_ACTIVE)
-            ->whereIn('role', [Membership::ROLE_OWNER, Membership::ROLE_ADMIN])
+        $canManage = Membership::query()
+            ->forTenantRole($barbershop, Membership::ROLE_ADMIN)
+            ->where('user_id', $user->id)
             ->exists();
 
         abort_unless($canManage, 403);
+    }
+
+    private function isActiveOwner(?User $user, Barbershop $barbershop): bool
+    {
+        return $user !== null && $user->memberships()
+            ->where('barbershop_id', $barbershop->id)
+            ->where('status', Membership::STATUS_ACTIVE)
+            ->where('role', Membership::ROLE_OWNER)
+            ->exists();
     }
 
     private function validateSchedulableMembership(Barbershop $barbershop, int $userId): void

@@ -239,6 +239,35 @@ class SecurityAuditLogTest extends TestCase
         $this->assertDatabaseHas('security_audit_logs', ['event' => 'tenant.membership.deleted', 'actor_id' => $owner->id, 'subject_id' => $member->id, 'barbershop_id' => $barbershop->id]);
         $this->assertDatabaseHas('security_audit_logs', ['event' => 'tenant.membership.created', 'actor_id' => $owner->id, 'subject_id' => $member->id, 'barbershop_id' => $barbershop->id]);
         $this->assertDatabaseCount('security_audit_logs', 3);
+        $auditRecords = DB::table('security_audit_logs')->orderBy('id')->get();
+        $updatedMetadata = json_decode($auditRecords[0]->metadata, true, flags: JSON_THROW_ON_ERROR);
+        $deletedMetadata = json_decode($auditRecords[1]->metadata, true, flags: JSON_THROW_ON_ERROR);
+        $createdMetadata = json_decode($auditRecords[2]->metadata, true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame([
+            'role' => Membership::ROLE_ADMIN,
+            'status' => Membership::STATUS_ACTIVE,
+            'old_roles' => '["barber"]',
+            'new_roles' => '["admin"]',
+            'old_status' => Membership::STATUS_ACTIVE,
+            'new_status' => Membership::STATUS_ACTIVE,
+        ], $updatedMetadata);
+        $this->assertSame([
+            'role' => Membership::ROLE_ADMIN,
+            'status' => Membership::STATUS_ACTIVE,
+            'old_roles' => '["admin"]',
+            'new_roles' => '[]',
+            'old_status' => Membership::STATUS_ACTIVE,
+            'new_status' => '',
+        ], $deletedMetadata);
+        $this->assertSame([
+            'role' => Membership::ROLE_BARBER,
+            'status' => Membership::STATUS_ACTIVE,
+            'old_roles' => '[]',
+            'new_roles' => '["barber"]',
+            'old_status' => '',
+            'new_status' => Membership::STATUS_ACTIVE,
+        ], $createdMetadata);
     }
 
     private function browser(string $sessionId): self

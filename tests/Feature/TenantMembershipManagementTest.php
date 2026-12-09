@@ -165,6 +165,40 @@ class TenantMembershipManagementTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_admin_cannot_create_or_modify_owner_memberships(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $admin = User::factory()->create();
+        $owner = User::factory()->create();
+        $newMember = User::factory()->create(['email' => 'nuevo@example.com']);
+        $ownerMembership = Membership::factory()->for($owner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+        Membership::factory()->for($admin)->for($barbershop)->create(['role' => Membership::ROLE_ADMIN]);
+
+        $this->actingAs($admin)
+            ->post(route('tenant.members.store', $barbershop, false), [
+                'email' => $newMember->email,
+                'role' => Membership::ROLE_OWNER,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->put(route('tenant.members.update', [$barbershop, $ownerMembership], false), [
+                'role' => Membership::ROLE_BARBER,
+                'status' => Membership::STATUS_INACTIVE,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('memberships', [
+            'user_id' => $newMember->id,
+            'barbershop_id' => $barbershop->id,
+        ]);
+        $this->assertDatabaseHas('memberships', [
+            'id' => $ownerMembership->id,
+            'role' => Membership::ROLE_OWNER,
+            'status' => Membership::STATUS_ACTIVE,
+        ]);
+    }
+
     public function test_owner_and_admin_can_add_existing_user_by_email(): void
     {
         $barbershop = Barbershop::factory()->create();
@@ -216,7 +250,7 @@ class TenantMembershipManagementTest extends TestCase
         ]);
     }
 
-    public function test_owner_and_admin_can_update_role_and_status(): void
+    public function test_admin_can_update_barber_membership_status_without_granting_administration(): void
     {
         $barbershop = Barbershop::factory()->create();
         $admin = User::factory()->create();
@@ -229,14 +263,14 @@ class TenantMembershipManagementTest extends TestCase
 
         $this->actingAs($admin)
             ->put(route('tenant.members.update', [$barbershop, $membership], false), [
-                'role' => Membership::ROLE_ADMIN,
+                'role' => Membership::ROLE_BARBER,
                 'status' => Membership::STATUS_INACTIVE,
             ])
             ->assertRedirect(route('tenant.members.index', $barbershop, false));
 
         $this->assertDatabaseHas('memberships', [
             'id' => $membership->id,
-            'role' => Membership::ROLE_ADMIN,
+            'role' => Membership::ROLE_BARBER,
             'status' => Membership::STATUS_INACTIVE,
         ]);
     }

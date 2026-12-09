@@ -114,6 +114,52 @@ class TenantBarberProfileManagementTest extends TestCase
         ]);
     }
 
+    public function test_owner_creating_admin_barber_profile_assigns_barber_role_in_same_transaction(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $owner = User::factory()->create();
+        $admin = User::factory()->create();
+        Membership::factory()->for($owner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+        $adminMembership = Membership::factory()->for($admin)->for($barbershop)->create(['role' => Membership::ROLE_ADMIN]);
+
+        $this->actingAs($owner)
+            ->post(route('tenant.barbers.store', $barbershop, false), [
+                'user_id' => $admin->id,
+                'display_name' => 'Admin barbero',
+            ])
+            ->assertRedirect(route('tenant.barbers.index', $barbershop, false));
+
+        $this->assertDatabaseHas('membership_roles', [
+            'membership_id' => $adminMembership->id,
+            'role' => Membership::ROLE_BARBER,
+        ]);
+        $this->assertDatabaseHas('barbers', [
+            'barbershop_id' => $barbershop->id,
+            'user_id' => $admin->id,
+            'display_name' => 'Admin barbero',
+            'active' => true,
+        ]);
+    }
+
+    public function test_admin_cannot_create_a_barber_profile_for_an_owner(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $admin = User::factory()->create();
+        $owner = User::factory()->create();
+        Membership::factory()->for($admin)->for($barbershop)->create(['role' => Membership::ROLE_ADMIN]);
+        Membership::factory()->for($owner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+
+        $this->actingAs($admin)
+            ->post(route('tenant.barbers.store', $barbershop, false), [
+                'user_id' => $owner->id,
+                'display_name' => 'Dueño barbero',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('barbers', ['barbershop_id' => $barbershop->id, 'user_id' => $owner->id]);
+        $this->assertDatabaseMissing('membership_roles', ['role' => Membership::ROLE_BARBER]);
+    }
+
     public function test_store_rejects_member_from_another_tenant(): void
     {
         $barbershop = Barbershop::factory()->create();

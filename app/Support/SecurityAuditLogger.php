@@ -34,9 +34,9 @@ final class SecurityAuditLogger
         'platform.barbershop.created' => ['name' => 255, 'slug' => 255, 'status' => 32, 'timezone' => 100],
         'platform.barbershop.updated' => ['name' => 255, 'slug' => 255, 'status' => 32, 'timezone' => 100],
         'platform.barbershop.deleted' => ['name' => 255, 'slug' => 255, 'status' => 32, 'timezone' => 100],
-        'tenant.membership.created' => ['role' => 32, 'status' => 32],
-        'tenant.membership.updated' => ['role' => 32, 'status' => 32],
-        'tenant.membership.deleted' => ['role' => 32, 'status' => 32],
+        'tenant.membership.created' => ['role' => 32, 'status' => 32, 'old_roles' => 32, 'new_roles' => 32, 'old_status' => 32, 'new_status' => 32],
+        'tenant.membership.updated' => ['role' => 32, 'status' => 32, 'old_roles' => 32, 'new_roles' => 32, 'old_status' => 32, 'new_status' => 32],
+        'tenant.membership.deleted' => ['role' => 32, 'status' => 32, 'old_roles' => 32, 'new_roles' => 32, 'old_status' => 32, 'new_status' => 32],
     ];
 
     /** @param array<string, string> $metadata */

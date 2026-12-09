@@ -200,12 +200,13 @@ class ModuleContainmentMatrixTest extends TestCase
     /** @return array<string, Model> */
     private function fixtures(Barbershop $shop): array
     {
-        $barber = Barber::factory()->for($shop)->create();
+        $barberUser = User::factory()->create();
+        $barberMembership = Membership::factory()->for($barberUser)->for($shop)->create(['role' => Membership::ROLE_BARBER]);
+        $barber = Barber::factory()->for($shop)->for($barberUser, 'user')->create();
         $service = Service::factory()->for($shop)->create();
         $serviceCategory = ServiceCategory::factory()->for($shop)->create();
         $customer = Customer::factory()->for($shop)->create();
         $appointment = Appointment::factory()->for($shop)->for($barber)->for($service)->for($customer)->create();
-        $barberMembership = Membership::factory()->for(User::query()->findOrFail($barber->user_id))->for($shop)->create(['role' => Membership::ROLE_BARBER]);
         $startsAt = $appointment->getRawOriginal('starts_at');
 
         return [

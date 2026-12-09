@@ -43,7 +43,9 @@ class BarberServicePricingTest extends TestCase
     public function test_only_shop_managers_and_platform_admin_can_manage_tenant_settings(): void
     {
         $barbershop = Barbershop::factory()->create();
-        $barber = Barber::factory()->for($barbershop)->create();
+        $barberUser = User::factory()->create();
+        Membership::factory()->for($barberUser)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
+        $barber = Barber::factory()->for($barbershop)->for($barberUser, 'user')->create();
         $owner = User::factory()->create();
         $admin = User::factory()->create();
         $otherOwner = User::factory()->create();
@@ -51,7 +53,6 @@ class BarberServicePricingTest extends TestCase
         Membership::factory()->for($admin)->for($barbershop)->create(['role' => Membership::ROLE_ADMIN]);
         $otherShop = Barbershop::factory()->create();
         Membership::factory()->for($otherOwner)->for($otherShop)->create(['role' => Membership::ROLE_OWNER]);
-        Membership::factory()->for($barber->user)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
         $settingsUrl = route('tenant.settings.edit', $barbershop, false);
 
         foreach ([$owner, $admin, User::factory()->create(['is_platform_admin' => true])] as $manager) {
@@ -255,9 +256,10 @@ class BarberServicePricingTest extends TestCase
         $barbershop = Barbershop::factory()->create(['barbers_can_edit_service_prices' => $enabled]);
         $service = Service::factory()->for($barbershop)->create(['price' => '30.00']);
         $otherService = Service::factory()->for($barbershop)->create(['price' => '40.00']);
-        $barber = Barber::factory()->for($barbershop)->create();
+        $barberUser = User::factory()->create();
+        Membership::factory()->for($barberUser)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
+        $barber = Barber::factory()->for($barbershop)->for($barberUser, 'user')->create();
         $barber->services()->sync([$service->id]);
-        Membership::factory()->for($barber->user)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
 
         return [$barbershop, $barber, $service, $otherService];
     }

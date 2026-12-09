@@ -50,9 +50,9 @@ class TenantBarberAvailabilityManagementTest extends TestCase
     {
         $barbershop = Barbershop::factory()->create();
         $barberUser = User::factory()->create();
+        Membership::factory()->for($barberUser)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
         $profile = Barber::factory()->for($barbershop)->for($barberUser, 'user')->create();
         BusinessHour::factory()->for($barbershop)->create(['weekday' => BusinessHour::WEEKDAY_TUESDAY]);
-        Membership::factory()->for($barberUser)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
 
         $this->actingAs($barberUser)
             ->get(route('tenant.barber-availability.index', $barbershop, false))

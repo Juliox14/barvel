@@ -169,20 +169,12 @@ class BarberServiceAssignmentTest extends TestCase
         $barbershop = Barbershop::factory()->create();
         $serviceOne = Service::factory()->for($barbershop)->create(['name' => 'Corte clásico']);
         $serviceTwo = Service::factory()->for($barbershop)->create(['name' => 'Afeitado']);
-        $barber = Barber::factory()->for($barbershop)->create();
-        $otherBarber = Barber::factory()->for($barbershop)->create();
-        Membership::query()->create([
-            'user_id' => $barber->user_id,
-            'barbershop_id' => $barbershop->id,
-            'role' => Membership::ROLE_BARBER,
-            'status' => Membership::STATUS_ACTIVE,
-        ]);
-        Membership::query()->create([
-            'user_id' => $otherBarber->user_id,
-            'barbershop_id' => $barbershop->id,
-            'role' => Membership::ROLE_BARBER,
-            'status' => Membership::STATUS_ACTIVE,
-        ]);
+        $barberUser = User::factory()->create();
+        $otherBarberUser = User::factory()->create();
+        Membership::factory()->for($barberUser)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
+        Membership::factory()->for($otherBarberUser)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
+        $barber = Barber::factory()->for($barbershop)->for($barberUser, 'user')->create();
+        $otherBarber = Barber::factory()->for($barbershop)->for($otherBarberUser, 'user')->create();
 
         return [$barbershop, $serviceOne, $serviceTwo, $barber, $otherBarber];
     }

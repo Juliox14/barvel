@@ -124,13 +124,13 @@ class PublicBookingTest extends TestCase
         $this->assertFalse($phone->hasAttribute('required'));
         $this->assertSame(1, $xpath->query('//div[@data-date-options and @hidden]')->length);
         $this->assertSame(1, $xpath->query('//details[@data-date-picker and @open]//input[@type="date" and @required]')->length);
-        $this->assertSame(2, $xpath->query('//*[@data-verification-controls]//button')->length);
-        $this->assertSame(1, $xpath->query('//*[@data-code-controls and @hidden]')->length);
-        $this->assertSame(1, $xpath->query('//*[@data-email-code and @disabled]')->length);
-        $this->assertSame(1, $xpath->query('//*[@data-verify-code and @disabled]')->length);
-        $this->assertSame(1, $xpath->query('//*[@data-resend-status]')->length);
-        $this->assertSame(0, $xpath->query('//*[@data-verification-controls]//*[@data-code-status]')->length);
-        $this->assertSame(1, $xpath->query('//form[@id="public-booking-form"]//*[@data-code-status]')->length);
+        $this->assertSame(1, $xpath->query('//dialog[@data-booking-otp-dialog and not(@open) and not(ancestor::form)]')->length);
+        $this->assertSame(0, $xpath->query('//form[@id="public-booking-form"]//dialog[@data-booking-otp-dialog]')->length);
+        $this->assertSame(6, $xpath->query('//dialog[@data-booking-otp-dialog]//*[@data-booking-otp-digit]')->length);
+        $this->assertSame(1, $xpath->query('//dialog[@data-booking-otp-dialog]//button[@data-booking-otp-submit and contains(@class, "bh-public-button") and normalize-space(.)="Verificar y reservar"]')->length);
+        foreach (['data-issue-code', 'data-verify-code', 'data-code-controls', 'data-verification-controls', 'data-code-status', 'data-resend-status', 'data-email-code'] as $obsoleteControl) {
+            $this->assertSame(0, $xpath->query('//*[@'.$obsoleteControl.']')->length);
+        }
         $submit = $xpath->query('//button[@data-slot-submit]')->item(0);
         $this->assertSame('Confirmar reserva', trim($submit->textContent));
         $this->assertTrue($submit->hasAttribute('disabled'));
@@ -140,6 +140,7 @@ class PublicBookingTest extends TestCase
         $accountXpath = new \DOMXPath($html);
         $this->assertFalse($accountXpath->query('//button[@data-slot-submit]')->item(0)->hasAttribute('disabled'));
         $this->assertSame(1, $accountXpath->query('//form[@data-email-verified="true" and @data-availability-ready="true"]')->length);
+        $this->assertSame(0, $accountXpath->query('//dialog[@data-booking-otp-dialog]')->length);
         $response->assertSee('data-booking-price', false)->assertSee('data-booking-time', false)
             ->assertDontSee('Cancelación gratuita')->assertDontSee('Los Muchachos');
         $this->assertDatabaseCount('appointments', 0);

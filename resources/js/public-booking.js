@@ -56,7 +56,7 @@ export function createAvailabilityLoader({ onState, fetchImplementation = fetch 
 
 function updateBookingSubmit(form) {
     const submit = form.querySelector('[data-slot-submit]');
-    if (submit) submit.disabled = form.dataset.emailVerified !== 'true' || form.dataset.availabilityReady !== 'true';
+    if (submit) submit.disabled = form.dataset.availabilityReady !== 'true';
 }
 
 function initializeAvailability(document, fetchImplementation) {
@@ -626,132 +626,175 @@ function initializeAvailability(document, fetchImplementation) {
     });
 }
 
+function initializeBookingOtpDialog(document, form, fetchImplementation, now, setIntervalImplementation, clearIntervalImplementation) {
+    const dialog = document.querySelector?.('[data-booking-otp-dialog]');
+    if (!dialog?.showModal) return;
+    const email = form.querySelector('[name="email"]');
+    const digits = [...dialog.querySelectorAll('[data-booking-otp-digit]')];
+    const submit = dialog.querySelector('[data-booking-otp-submit]');
+    const status = dialog.querySelector('[data-booking-otp-status]');
+    const resend = dialog.querySelector('[data-booking-otp-resend]');
+    const resendButton = dialog.querySelector('[data-booking-otp-resend-button]');
+    const destination = dialog.querySelector('[data-booking-otp-email]');
+    const change = dialog.querySelector('[data-booking-otp-change]');
+    if (!email || digits.length !== 6 || !submit || !status || !resend || !resendButton || !destination || !change) return;
+
+    let revision = 0;
+    let issuing = false;
+    let verifying = false;
+    const cooldowns = new Map();
+    const retryableEmails = new Set();
+    let digitEmail = '';
+    let cooldownTimer;
+    const setRemaining = () => {
+        const currentEmail = email.value.trim().toLowerCase();
+        const cooldownUntil = cooldowns.get(currentEmail) ?? 0;
+        const seconds = Math.max(0, Math.ceil((cooldownUntil - now()) / 1000));
+        const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
+        const remainder = String(seconds % 60).padStart(2, '0');
+        resend.textContent = seconds > 0 ? `${minutes}:${remainder}` : '';
+        const canResend = cooldowns.has(currentEmail) || retryableEmails.has(currentEmail);
+        resendButton.hidden = !canResend || seconds > 0 || issuing || verifying;
+        resendButton.disabled = !canResend || seconds > 0 || issuing || verifying;
+        resendButton.textContent = retryableEmails.has(currentEmail) ? 'Reintentar envío' : 'Reenviar código';
+        if (seconds === 0 && cooldownTimer !== undefined) {
+            clearIntervalImplementation(cooldownTimer);
+            cooldownTimer = undefined;
+        }
+    };
+    const clearDigits = () => digits.forEach((input) => { input.value = ''; });
+    const requestCode = async () => {
+        if (verifying) {
+            status.textContent = 'Verificando…';
+            return;
+        }
+        if (issuing) {
+            status.textContent = 'Enviando el código…';
+            return;
+        }
+        const currentEmail = email.value.trim().toLowerCase();
+        if ((cooldowns.get(currentEmail) ?? 0) > now()) {
+            setRemaining();
+            status.textContent = 'El código sigue vigente. Revisa tu correo.';
+            return;
+        }
+        issuing = true;
+        submit.disabled = true;
+        status.textContent = 'Enviando el código…';
+        const submittedEmail = email.value.trim().toLowerCase();
+        retryableEmails.delete(submittedEmail);
+        setRemaining();
+        try {
+            await requestVerification(form.dataset.issueUrl, { email: email.value }, document.querySelector?.('meta[name="csrf-token"]')?.content ?? '', fetchImplementation);
+            cooldowns.set(submittedEmail, now() + 300000);
+            retryableEmails.delete(submittedEmail);
+            setRemaining();
+            cooldownTimer ??= setIntervalImplementation(setRemaining, 1000);
+            cooldownTimer?.unref?.();
+            if (!dialog.open || submittedEmail !== email.value.trim().toLowerCase()) return;
+            status.textContent = 'Revisa tu correo e ingresa el código.';
+            digits[0].focus();
+        } catch (error) {
+            retryableEmails.add(submittedEmail);
+            if (dialog.open && submittedEmail === email.value.trim().toLowerCase()) status.textContent = error.message || 'No pudimos enviar el código. Intenta nuevamente.';
+        } finally {
+            issuing = false;
+            submit.disabled = false;
+            setRemaining();
+            if (dialog.open && submittedEmail !== email.value.trim().toLowerCase()) {
+                status.textContent = 'Enviando el código a la nueva dirección…';
+                requestCode();
+            }
+        }
+    };
+    form.addEventListener('submit', (event) => {
+        if (form.dataset.emailVerified === 'true') return;
+        event.preventDefault();
+        if (!form.reportValidity() || form.dataset.availabilityReady !== 'true') return;
+        destination.textContent = email.value.trim();
+        status.textContent = '';
+        if (!dialog.open) dialog.showModal();
+        revision++;
+        const currentEmail = email.value.trim().toLowerCase();
+        if (currentEmail !== digitEmail) clearDigits();
+        digitEmail = currentEmail;
+        digits[0].focus();
+        requestCode();
+    });
+    const verify = async () => {
+        const code = digits.map((input) => input.value).join('');
+        if (issuing || verifying || !/^\d{6}$/.test(code) || submit.disabled) {
+            if (!/^\d{6}$/.test(code)) status.textContent = 'Ingresa los seis dígitos que recibiste por correo.';
+            return;
+        }
+        const requestRevision = ++revision;
+        verifying = true;
+        submit.disabled = true;
+        setRemaining();
+        status.textContent = 'Verificando…';
+        try {
+            const result = await requestVerification(form.dataset.verifyUrl, { email: email.value, code }, document.querySelector?.('meta[name="csrf-token"]')?.content ?? '', fetchImplementation);
+            if (requestRevision !== revision || !dialog.open) return;
+            if (result.verified !== true) throw new Error('No pudimos verificar el correo. Revisa el código o solicita uno nuevo.');
+            form.dataset.emailVerified = 'true';
+            updateBookingSubmit(form);
+            dialog.close();
+            form.requestSubmit();
+        } catch (error) {
+            if (requestRevision === revision && dialog.open) status.textContent = error.message || 'No pudimos verificar el código. Intenta nuevamente.';
+        } finally {
+            verifying = false;
+            submit.disabled = false;
+            setRemaining();
+            if (requestRevision !== revision && dialog.open) status.textContent = 'La verificación terminó. Intenta nuevamente.';
+        }
+    };
+    submit.addEventListener('click', verify);
+    resendButton.addEventListener('click', () => {
+        if (resendButton.disabled || issuing || verifying) return;
+        revision++;
+        requestCode();
+    });
+    digits.forEach((input, index) => {
+        input.addEventListener('input', () => {
+            const entered = input.value.replace(/\D/g, '');
+            if (entered.length > 1) {
+                [...entered.slice(0, 6)].forEach((digit, digitIndex) => { if (digits[digitIndex]) digits[digitIndex].value = digit; });
+                digits[Math.min(entered.length, digits.length) - 1]?.focus();
+                return;
+            }
+            input.value = entered;
+            if (input.value && index < digits.length - 1) digits[index + 1].focus();
+        });
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'Backspace' && !input.value && index > 0) digits[index - 1].focus();
+            if (event.key === 'Enter') { event.preventDefault(); verify(); }
+        });
+        input.addEventListener('paste', (event) => {
+            const pasted = event.clipboardData?.getData('text')?.replace(/\D/g, '').slice(0, 6) ?? '';
+            if (!pasted) return;
+            event.preventDefault();
+            [...pasted].forEach((digit, digitIndex) => { if (digits[digitIndex]) digits[digitIndex].value = digit; });
+            digits[Math.min(pasted.length, digits.length) - 1]?.focus();
+        });
+    });
+    change.addEventListener('click', () => { dialog.close(); email.focus(); });
+    dialog.addEventListener('close', () => {
+        revision++;
+        if (document.activeElement !== email) form.querySelector('[data-slot-submit]')?.focus();
+    });
+    setRemaining();
+}
+
 export function initializePublicBooking(document, fetchImplementation = fetch, timers = {}) {
     initializeAvailability(document, fetchImplementation);
     initializeBookingWizard(document);
     const now = timers.now ?? Date.now;
     const setIntervalImplementation = timers.setInterval ?? setInterval;
     const clearIntervalImplementation = timers.clearInterval ?? clearInterval;
-    const cooldowns = new Map();
-    const issuedEmails = new Set();
     document.querySelectorAll('[data-public-booking]').forEach((form) => {
         updateBookingSubmit(form);
         document.addEventListener('booking:authentication-changed', () => updateBookingSubmit(form));
-        const issue = form.querySelector('[data-issue-code]');
-        const verify = form.querySelector('[data-verify-code]');
-        const status = form.querySelector('[data-code-status]');
-        const resendStatus = form.querySelector('[data-resend-status]');
-        const email = form.querySelector('[name="email"]');
-        const code = form.querySelector('[data-email-code]');
-        const controls = form.querySelector('[data-verification-controls]');
-        const codeControls = form.querySelector('[data-code-controls]');
-        if (!issue || !verify || !status || !resendStatus || !email || !code || !controls || !codeControls) return;
-        const normalizeEmail = (value) => value.trim().toLowerCase();
-        let currentEmail = normalizeEmail(email.value);
-        let revision = 0;
-        let pending = false;
-        let cooldownTimer;
-        const csrf = () => form.querySelector('[name="_token"]').value;
-        const stopCooldownTimer = () => {
-            if (cooldownTimer === undefined) return;
-            clearIntervalImplementation(cooldownTimer);
-            cooldownTimer = undefined;
-        };
-        const ensureCooldownTimer = () => {
-            if (cooldownTimer !== undefined || cooldowns.size === 0) return;
-            cooldownTimer = setIntervalImplementation(refreshCooldown, 1000);
-            cooldownTimer?.unref?.();
-        };
-        const refreshCooldown = () => {
-            const currentTime = now();
-            for (const [emailAddress, expiresAt] of cooldowns) {
-                if (expiresAt <= currentTime) cooldowns.delete(emailAddress);
-            }
-            const remaining = Math.max(0, (cooldowns.get(currentEmail) ?? 0) - currentTime);
-            issue.disabled = pending || remaining > 0;
-            issue.textContent = issuedEmails.has(currentEmail) ? 'Reenviar código' : 'Enviar código';
-            resendStatus.textContent = remaining > 0
-                ? `Puedes solicitar otro código en ${Math.ceil(remaining / 1000)} segundos.`
-                : '';
-            if (cooldowns.size === 0) stopCooldownTimer();
-        };
-        const startCooldown = () => {
-            issuedEmails.add(currentEmail);
-            cooldowns.set(currentEmail, now() + 300000);
-            ensureCooldownTimer();
-            refreshCooldown();
-        };
-        const perform = async (url, payload, successMessage, confirmsEmail = false) => {
-            if (pending || (confirmsEmail && codeControls.hidden) || !email.reportValidity()) return;
-            const requestRevision = ++revision;
-            const submittedEmail = normalizeEmail(payload.email);
-            const isCurrent = () => requestRevision === revision && submittedEmail === normalizeEmail(email.value);
-            pending = true;
-            form.dataset.emailVerified = 'false';
-            updateBookingSubmit(form);
-            issue.disabled = true;
-            verify.disabled = true;
-            status.textContent = 'Procesando…';
-            try {
-                const result = await requestVerification(url, payload, csrf(), fetchImplementation);
-                if (!isCurrent()) return;
-                if (confirmsEmail && result.verified !== true) {
-                    throw new Error('No pudimos verificar el correo. Revisa el código o solicita uno nuevo.');
-                }
-                status.textContent = result.status ?? successMessage;
-                if (confirmsEmail) {
-                    form.dataset.emailVerified = 'true';
-                    updateBookingSubmit(form);
-                    controls.hidden = true;
-                    codeControls.hidden = true;
-                    code.value = '';
-                    code.disabled = true;
-                    verify.disabled = true;
-                    stopCooldownTimer();
-                } else {
-                    codeControls.hidden = false;
-                    code.disabled = false;
-                    verify.disabled = false;
-                    startCooldown();
-                }
-            } catch (error) {
-                if (isCurrent()) status.textContent = error.message || 'No pudimos conectarnos. Intenta nuevamente.';
-            } finally {
-                if (requestRevision === revision) {
-                    pending = false;
-                    issue.disabled = cooldowns.has(currentEmail) && cooldowns.get(currentEmail) > now();
-                    if (!codeControls.hidden && form.dataset.emailVerified !== 'true') verify.disabled = false;
-                }
-            }
-        };
-        issue.addEventListener('click', () => perform(form.dataset.issueUrl, { email: email.value }, 'Revisa tu correo.'));
-        verify.addEventListener('click', () => {
-            if (!/^\d{6}$/.test(code.value)) {
-                status.textContent = 'Ingresa el código de 6 dígitos que recibiste por correo.';
-                return;
-            }
-            return perform(form.dataset.verifyUrl, { email: email.value, code: code.value }, 'Correo verificado. Ya puedes revisar tu reserva.', true);
-        });
-        const resetVerification = () => {
-            const nextEmail = normalizeEmail(email.value);
-            if (nextEmail === currentEmail) return;
-            currentEmail = nextEmail;
-            revision++;
-            pending = false;
-            form.dataset.emailVerified = 'false';
-            updateBookingSubmit(form);
-            controls.hidden = false;
-            codeControls.hidden = true;
-            issue.disabled = false;
-            verify.disabled = true;
-            code.disabled = true;
-            code.value = '';
-            status.textContent = 'Si cambias el correo, verifica la nueva dirección antes de continuar.';
-            ensureCooldownTimer();
-            refreshCooldown();
-        };
-        email.addEventListener('input', resetVerification);
-        email.addEventListener('change', resetVerification);
-        refreshCooldown();
+        initializeBookingOtpDialog(document, form, fetchImplementation, now, setIntervalImplementation, clearIntervalImplementation);
     });
 }

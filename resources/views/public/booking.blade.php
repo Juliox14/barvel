@@ -156,29 +156,33 @@ $bookingPrice = $service
                     <label>Tu nombre <input name="name" placeholder="Nombre y apellido" autocomplete="name" maxlength="255" value="{{ old('name', $preview ? null : auth()->user()?->name) }}" required></label>
                     <label>Correo electrónico <input type="email" name="email" placeholder="tu@correo.com" autocomplete="email" maxlength="255" value="{{ old('email', $preview ? null : auth()->user()?->email) }}" @readonly($verifiedAccount) required></label>
                     <label>Teléfono (opcional)<input type="tel" name="phone" placeholder="10 dígitos" autocomplete="tel" maxlength="40" value="{{ old('phone') }}"></label>
-                    @unless ($verifiedAccount)
-                    <div class="bh-public-verification">
-                        <div class="bh-public-verification__controls" data-verification-controls>
-                            <p>Para reservar, verifica tu correo con un código. Tu selección se conserva.</p>
-                            <button type="button" data-issue-code class="bh-public-button bh-public-button--secondary">Enviar código</button>
-                            <div data-code-controls hidden>
-                                <label>Código de 6 dígitos <input data-email-code placeholder="6 dígitos" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" disabled></label>
-                                <button type="button" data-verify-code class="bh-public-button bh-public-button--secondary" disabled>Comprobar código</button>
-                            </div>
-                            <p data-resend-status aria-live="polite"></p>
-                        </div>
-                        <p data-code-status role="status" aria-live="polite"></p>
-                        @unless ($preview)<noscript>Para verificar tu correo, activa JavaScript o inicia sesión con una cuenta de correo verificado.</noscript>@endunless
-                    </div>
-                    @else
-                    <p class="bh-public-help">Tu correo ya está verificado.</p>
-                    @endunless
                     <div class="bh-public-total"><span>Precio del servicio</span><strong data-booking-price>{{ $bookingPrice }}</strong></div>
                     <button type="submit" class="bh-public-button" data-slot-submit @disabled(empty($slots) || ! $verifiedAccount)>Confirmar reserva</button>
                     <p class="bh-public-help">Revisarás los detalles antes de confirmar tu cita.</p>
                 </form>
             </aside>
         </div>
+        @if (!$preview && !$verifiedAccount)
+        <dialog class="bh-booking-otp" data-booking-otp-dialog aria-labelledby="booking-otp-heading" aria-describedby="booking-otp-help">
+            <form method="dialog" class="bh-booking-otp__close-form"><button type="submit" class="bh-booking-otp__close" aria-label="Cerrar verificación">×</button></form>
+            <div class="bh-booking-otp__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></div>
+            <h2 id="booking-otp-heading">Verifica tu correo</h2>
+            <p class="bh-booking-otp__destination">Enviaremos un código a <strong data-booking-otp-email></strong></p>
+            <button type="button" class="bh-public-link bh-booking-otp__change" data-booking-otp-change>Cambiar correo</button>
+            <fieldset class="bh-booking-otp__digits" aria-describedby="booking-otp-help" data-booking-otp-digits>
+                <legend class="sr-only">Código de verificación de seis dígitos</legend>
+                @for ($digit = 1; $digit <= 6; $digit++)
+                <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="{{ $digit === 1 ? 6 : 1 }}" aria-label="Dígito {{ $digit }} de 6" @if ($digit === 1) autocomplete="one-time-code" @else autocomplete="off" @endif data-booking-otp-digit>
+                @endfor
+            </fieldset>
+            <p id="booking-otp-help" class="sr-only">Ingresa los seis dígitos que enviamos a tu correo.</p>
+            <p class="bh-booking-otp__status" role="status" aria-live="polite" aria-atomic="true" data-booking-otp-status></p>
+            <button type="button" class="bh-public-button bh-booking-otp__submit" data-booking-otp-submit>Verificar y reservar</button>
+            <div class="bh-booking-otp__resend-row"><p class="bh-booking-otp__resend" data-booking-otp-resend></p><button type="button" class="bh-public-link" data-booking-otp-resend-button hidden disabled>Reenviar código</button></div>
+            <p class="bh-booking-otp__footer">Tu selección se conserva si cierras esta ventana.</p>
+        </dialog>
+        <noscript><p class="bh-public-help">Activa JavaScript para verificar tu correo y reservar.</p></noscript>
+        @endif
         <nav class="bh-public-mobile-bar" aria-label="Continuar con la reserva">
             <div><strong data-booking-price>{{ $bookingPrice }}</strong><span data-booking-time>Elige un horario</span><small data-booking-service>{{ $service?->name ?? 'Elige un servicio' }}</small></div>
             <div class="bh-public-wizard-actions">

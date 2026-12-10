@@ -118,19 +118,40 @@ test('a guest summary is revalidated after login without moving its old session 
         await page.getByRole('button', { name: 'Continuar', exact: true }).click();
     }
     const form = page.locator('[data-public-booking]');
+    await expect(form.locator('[data-issue-code], [data-verify-code], [data-email-code]')).toHaveCount(0);
     const guestEmail = testInfo.project.name === 'mobile' ? 'booking-guest-mobile@example.test' : 'booking-client@example.test';
+    await form.locator('[name="name"]').fill('');
+    await form.locator('[data-slot-submit]').click();
+    const otpDialog = page.locator('[data-booking-otp-dialog]');
+    await expect(otpDialog).not.toBeVisible();
     await form.locator('[name="name"]').fill('Resumen conservado');
     await form.locator('[name="email"]').fill(guestEmail);
     await form.locator('[name="phone"]').fill('555123456');
     const mail = join(process.env.BARVEL_BROWSER_STATE_DIR, 'booking-auth-mail.json');
     if (existsSync(mail)) unlinkSync(mail);
-    await form.locator('[data-issue-code]').click();
+    await form.locator('[data-slot-submit]').click();
+    await expect(otpDialog).toBeVisible();
+    await expect(otpDialog.locator('[data-booking-otp-digit]')).toHaveCount(6);
+    await expect(otpDialog.locator('[data-booking-otp-digit]').first()).toHaveAttribute('maxlength', '6');
+    const dialogBounds = await otpDialog.boundingBox();
+    const viewport = page.viewportSize();
+    if (testInfo.project.name === 'mobile') {
+        expect(Math.abs(dialogBounds.y + dialogBounds.height - viewport.height)).toBeLessThanOrEqual(2);
+    } else {
+        expect(Math.abs(dialogBounds.y + dialogBounds.height / 2 - viewport.height / 2)).toBeLessThanOrEqual(24);
+    }
     await expect.poll(() => existsSync(mail)).toBe(true);
     const { code } = JSON.parse(readFileSync(mail, 'utf8'));
-    await form.locator('[data-email-code]').fill(code);
-    await form.locator('[data-verify-code]').click();
-    await expect(form).toHaveAttribute('data-email-verified', 'true');
-    await form.locator('[type="submit"]').click();
+    await otpDialog.getByRole('button', { name: 'Cerrar verificación' }).click();
+    await expect(otpDialog).not.toBeVisible();
+    await expect(form.locator('[data-slot-submit]')).toBeFocused();
+    await expect(page.locator('[data-selected-slot]')).toContainText('09:30 con First test barber');
+    await form.locator('[data-slot-submit]').click();
+    await expect(otpDialog).toBeVisible();
+    await expect(otpDialog.locator('[data-booking-otp-status]')).toContainText('sigue vigente');
+    await otpDialog.locator('[data-booking-otp-digit]').first().fill(code);
+    expect(await otpDialog.locator('[data-booking-otp-digit]').evaluateAll((inputs) => inputs.map((input) => input.value))).toEqual([...code]);
+    await otpDialog.getByRole('button', { name: 'Verificar y reservar' }).click();
     await expect(page.getByRole('heading', { name: 'Revisa tu reserva', exact: true })).toBeVisible();
     const previous = await page.locator('input[name="draft_id"]').inputValue();
     await login(page);

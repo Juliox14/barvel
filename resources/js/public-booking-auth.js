@@ -115,12 +115,6 @@ export function initializeBookingAuthentication(document, window, fetchImplement
                 if (verified && freshEmail && email) email.value = freshEmail.value;
                 if (email) email.readOnly = verified;
                 form.dataset.emailVerified = verified ? 'true' : 'false';
-                const controls = form.querySelector('[data-verification-controls]');
-                if (controls) controls.hidden = verified;
-                const codeControls = form.querySelector('[data-code-controls]');
-                if (codeControls) codeControls.hidden = true;
-                const code = form.querySelector('[data-email-code]');
-                if (code) { code.value = ''; code.disabled = true; }
                 document.dispatchEvent(new window.CustomEvent('booking:authentication-changed'));
             }
             if (changedIdentity && document.querySelector('[data-booking-auth-resume]')) await restoreSummary();

@@ -243,12 +243,12 @@ test('changing filters updates the actual form, clears stale slots and keeps con
     assert.equal(preview.barber.textContent, 'María');
     booking.dataset.emailVerified = 'false';
     document.dispatchEvent({ type: 'booking:authentication-changed' });
-    assert.equal(submit.disabled, true);
+    assert.equal(submit.disabled, false);
     assert.equal(serviceField.value, '2');
     assert.equal(contact.value, 'Sin perder mis datos');
     assert.equal(selected.textContent, '10:00 con María');
     await dates.children[4].querySelector('button').listeners.click();
-    assert.equal(submit.disabled, true);
+    assert.equal(submit.disabled, false);
     assert.equal(date.value, '2026-10-09');
     assert.equal(preview.date.textContent, '09/10/2026');
     assert.equal(preview.time.textContent, 'Elige un horario');
@@ -282,155 +282,119 @@ test('changing filters updates the actual form, clears stale slots and keeps con
     assert.equal(contact.value, 'Sin perder mis datos');
 });
 
-function verificationPage(fetchImplementation, availabilityReady = 'true', timers = {}) {
-    const issue = element();
-    const verify = element({ disabled: true });
-    const codeControls = element({ hidden: true });
+test('OTP dialog validates booking data before requesting, supports six-digit paste, and uses fresh CSRF', async () => {
+    const digits = Array.from({ length: 6 }, () => element({ focus() { this.focused = true; } }));
     const status = element();
-    const resendStatus = element();
-    const email = element({ value: 'guest@example.com', reportValidity: () => true });
-    const code = element({ value: '123456', disabled: true });
-    const controls = element();
-    const submit = element();
-    const csrf = element({ value: 'csrf' });
-    const nodes = { '[data-issue-code]': issue, '[data-verify-code]': verify, '[data-code-status]': status, '[data-resend-status]': resendStatus,
-        '[name="email"]': email, '[data-email-code]': code, '[data-verification-controls]': controls, '[data-code-controls]': codeControls, '[data-slot-submit]': submit, '[name="_token"]': csrf };
-    const form = element({
-        dataset: { issueUrl: '/issue', verifyUrl: '/verify', emailVerified: 'false', availabilityReady },
-        querySelector: (selector) => nodes[selector] ?? null,
+    const resend = element();
+    const resendButton = element({ disabled: true });
+    const destination = element();
+    const change = element();
+    const otpSubmit = element();
+    const dialog = element({ open: false, showModal() { this.open = true; }, close() { this.open = false; this.listeners.close?.(); }, querySelector(selector) {
+        return ({ '[data-booking-otp-submit]': otpSubmit, '[data-booking-otp-status]': status, '[data-booking-otp-resend]': resend,
+            '[data-booking-otp-resend-button]': resendButton, '[data-booking-otp-email]': destination, '[data-booking-otp-change]': change })[selector] ?? null;
+    }, querySelectorAll: (selector) => selector === '[data-booking-otp-digit]' ? digits : [] });
+    const email = element({ value: 'guest@example.com' });
+    const submit = element({ focus() { this.focused = true; } });
+    const csrf = element({ content: 'rotated-csrf' });
+    let valid = false;
+    let submitted = 0;
+    const form = element({ dataset: { issueUrl: '/issue', verifyUrl: '/verify', emailVerified: 'false', availabilityReady: 'true' },
+        reportValidity: () => valid, requestSubmit() { submitted++; },
+        querySelector(selector) { return ({ '[name="email"]': email, '[data-slot-submit]': submit })[selector] ?? null; } });
+    const document = { activeElement: null, querySelector(selector) { return selector === '[data-booking-otp-dialog]' ? dialog : selector === 'meta[name="csrf-token"]' ? csrf : null; },
+        querySelectorAll(selector) { return selector === '[data-public-booking]' ? [form] : []; }, addEventListener() {} };
+    const requests = [];
+    initializePublicBooking(document, async (url, options) => {
+        requests.push({ url, payload: JSON.parse(options.body), csrf: options.headers['X-CSRF-TOKEN'] });
+        return { ok: true, json: async () => url === '/issue' ? { status: 'Sent' } : { verified: true } };
     });
-    const document = {
-        listeners: {},
-        addEventListener(name, listener) { this.listeners[name] = listener; },
-        dispatchEvent(event) { this.listeners[event.type]?.(event); },
-        querySelectorAll: (selector) => selector === '[data-public-booking]' ? [form] : [],
-    };
+
+    let prevented = false;
+    form.listeners.submit({ preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(dialog.open, false);
+    assert.equal(requests.length, 0);
+    valid = true;
+    form.listeners.submit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(dialog.open, true);
+    assert.equal(destination.textContent, 'guest@example.com');
+    assert.deepEqual(requests[0], { url: '/issue', payload: { email: 'guest@example.com' }, csrf: 'rotated-csrf' });
+    dialog.close();
+    form.listeners.submit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(requests.length, 1);
+    assert.match(status.textContent, /código sigue vigente/);
+    let pasted = false;
+    digits[0].listeners.paste({ clipboardData: { getData: () => '123456' }, preventDefault() { pasted = true; } });
+    assert.equal(pasted, true);
+    assert.deepEqual(digits.map((input) => input.value), ['1', '2', '3', '4', '5', '6']);
+    digits[0].value = '654321';
+    digits[0].listeners.input();
+    assert.deepEqual(digits.map((input) => input.value), ['6', '5', '4', '3', '2', '1']);
+    digits.forEach((input, index) => { input.value = String(index + 1); });
+    await otpSubmit.listeners.click();
+    assert.deepEqual(requests[1], { url: '/verify', payload: { email: 'guest@example.com', code: '123456' }, csrf: 'rotated-csrf' });
+    assert.equal(form.dataset.emailVerified, 'true');
+    assert.equal(dialog.open, false);
+    assert.equal(submitted, 1);
+});
+
+function otpDialogPage(fetchImplementation, timers = {}) {
+    const digits = Array.from({ length: 6 }, () => element({ focus() { this.focused = true; } }));
+    const status = element();
+    const resend = element();
+    const resendButton = element({ disabled: true });
+    const destination = element();
+    const change = element();
+    const submit = element();
+    const dialog = element({ open: false, showModal() { this.open = true; }, close() { this.open = false; this.listeners.close?.(); },
+        querySelector(selector) { return ({ '[data-booking-otp-submit]': submit, '[data-booking-otp-status]': status, '[data-booking-otp-resend]': resend,
+            '[data-booking-otp-resend-button]': resendButton, '[data-booking-otp-email]': destination, '[data-booking-otp-change]': change })[selector] ?? null; },
+        querySelectorAll: (selector) => selector === '[data-booking-otp-digit]' ? digits : [] });
+    const email = element({ value: 'guest@example.com', focus() {} });
+    const mainSubmit = element({ focus() {} });
+    const csrf = element({ content: 'csrf' });
+    const form = element({ dataset: { issueUrl: '/issue', verifyUrl: '/verify', emailVerified: 'false', availabilityReady: 'true' },
+        reportValidity: () => true, requestSubmit() {},
+        querySelector(selector) { return ({ '[name="email"]': email, '[data-slot-submit]': mainSubmit })[selector] ?? null; } });
+    const document = { activeElement: null, querySelector(selector) { return selector === '[data-booking-otp-dialog]' ? dialog : selector === 'meta[name="csrf-token"]' ? csrf : null; },
+        querySelectorAll(selector) { return selector === '[data-public-booking]' ? [form] : []; }, addEventListener() {} };
     initializePublicBooking(document, fetchImplementation, timers);
-    return { issue, verify, status, resendStatus, email, code, controls, codeControls, submit, csrf };
+    return { dialog, digits, status, resend, resendButton, email, form, submit };
 }
 
-test('only confirmed email hides verification controls and changing address requires a new code', async () => {
-    const requests = [];
-    const page = verificationPage(async (url, options) => {
-        requests.push({ url, payload: JSON.parse(options.body), csrf: options.headers['X-CSRF-TOKEN'] });
-        return { ok: true, json: async () => url === '/verify' ? { verified: true } : { status: 'Código enviado.' } };
-    });
-
-    assert.equal(page.submit.disabled, true);
-    assert.equal(page.codeControls.hidden, true);
-    assert.equal(page.code.disabled, true);
-    assert.equal(page.verify.disabled, true);
-    page.code.value = 'abc';
-    await page.verify.listeners.click();
-    assert.equal(requests.length, 0);
-    assert.match(page.status.textContent, /código de 6 dígitos/);
-    await page.issue.listeners.click();
-    assert.equal(page.controls.hidden, false);
-    assert.equal(page.codeControls.hidden, false);
-    assert.equal(page.code.disabled, false);
-    assert.equal(page.status.textContent, 'Código enviado.');
-    assert.equal(page.resendStatus.textContent, 'Puedes solicitar otro código en 300 segundos.');
-    assert.equal(page.submit.disabled, true);
-    page.csrf.value = 'rotated-csrf';
-    page.code.value = '123456';
-    await page.verify.listeners.click();
-    assert.equal(page.controls.hidden, true);
-    assert.equal(page.code.disabled, true);
-    assert.match(page.status.textContent, /Correo verificado/);
-    assert.equal(page.submit.disabled, false);
-    assert.deepEqual(requests, [
-        { url: '/issue', payload: { email: 'guest@example.com' }, csrf: 'csrf' },
-        { url: '/verify', payload: { email: 'guest@example.com', code: '123456' }, csrf: 'rotated-csrf' },
-    ]);
-
-    page.email.listeners.input();
-    assert.equal(page.controls.hidden, true);
-    assert.equal(page.submit.disabled, false);
-    page.email.value = 'other@example.com';
-    page.email.listeners.input();
-    assert.equal(page.controls.hidden, false);
-    assert.equal(page.codeControls.hidden, true);
-    assert.equal(page.code.disabled, true);
-    assert.equal(page.code.value, '');
-    assert.match(page.status.textContent, /verifica la nueva dirección/);
-    assert.equal(page.submit.disabled, true);
-    assert.equal(requests.length, 2);
-    await page.issue.listeners.click();
-    assert.equal(page.controls.hidden, false);
-    page.code.value = '654321';
-    await page.verify.listeners.click();
-    assert.equal(page.controls.hidden, true);
-    assert.deepEqual(requests.at(-1), { url: '/verify', payload: { email: 'other@example.com', code: '654321' }, csrf: 'rotated-csrf' });
-    page.email.value = 'autofill@example.com';
-    page.email.listeners.change();
-    assert.equal(page.controls.hidden, false);
-    assert.equal(page.codeControls.hidden, true);
-    assert.equal(page.code.disabled, true);
-    assert.equal(page.code.value, '');
-    assert.equal(requests.length, 4);
-    assert.equal(page.submit.disabled, true);
-});
-
-test('failed issue requests keep code entry hidden and do not start a cooldown', async () => {
-    const page = verificationPage(async () => { throw new Error('offline'); });
-    await page.issue.listeners.click();
-    assert.equal(page.codeControls.hidden, true);
-    assert.equal(page.code.disabled, true);
-    assert.equal(page.verify.disabled, true);
-    assert.equal(page.issue.disabled, false);
-    assert.match(page.status.textContent, /offline/);
-});
-
-test('failed or unconfirmed responses keep code controls available without claiming success', async () => {
-    for (const response of [
-        { ok: false, json: async () => ({ verified: false }) },
-        { ok: true, json: async () => ({ verified: false }) },
-    ]) {
-        const page = verificationPage(async (url) => url === '/issue'
-            ? { ok: true, json: async () => ({ status: 'Si el correo es válido, recibirás un código.' }) }
-            : response);
-        await page.issue.listeners.click();
-        await page.verify.listeners.click();
-        assert.equal(page.controls.hidden, false);
-        assert.equal(page.codeControls.hidden, false);
-        assert.equal(page.code.disabled, false);
-        assert.equal(page.issue.disabled, true);
-        assert.equal(page.verify.disabled, false);
-        assert.equal(page.submit.disabled, true);
-        assert.doesNotMatch(page.status.textContent, /Correo verificado/);
-        assert.match(page.status.textContent, /código|verificar/);
-    }
-});
-
-test('a late issue response for a changed address cannot reveal controls or overwrite the new request', async () => {
+test('OTP issue errors expose retry, queue an email change during issuance, and preserve digits on reopen', async () => {
     const pending = [];
-    const page = verificationPage((url) => new Promise((resolve) => pending.push({ url, resolve })));
-    const old = page.issue.listeners.click();
-    assert.equal(page.issue.disabled, true);
-    page.email.value = 'new@example.com';
-    page.email.listeners.input();
-    assert.equal(page.codeControls.hidden, true);
-    const current = page.issue.listeners.click();
+    let failFirst = true;
+    const page = otpDialogPage((url, options) => {
+        if (failFirst) {
+            failFirst = false;
+            return Promise.reject(new Error('offline'));
+        }
+        return new Promise((resolve) => pending.push({ email: JSON.parse(options.body).email, resolve }));
+    });
+    page.form.listeners.submit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(page.status.textContent, 'offline');
+    assert.equal(page.resendButton.disabled, false);
+    page.resendButton.listeners.click();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(pending.length, 1);
+    page.email.value = 'changed@example.com';
+    page.form.listeners.submit({ preventDefault() {} });
+    assert.equal(page.status.textContent, 'Enviando el código…');
+    pending[0].resolve({ ok: true, json: async () => ({ status: 'sent' }) });
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(pending.length, 2);
-    pending[0].resolve({ ok: true, json: async () => ({ status: 'Código enviado.' }) });
-    await old;
-    assert.equal(page.codeControls.hidden, true);
-    assert.equal(page.status.textContent, 'Procesando…');
-    pending[1].resolve({ ok: true, json: async () => ({ status: 'Código enviado.' }) });
-    await current;
-    assert.equal(page.codeControls.hidden, false);
-    assert.match(page.resendStatus.textContent, /300 segundos/);
-    assert.equal(page.issue.disabled, true);
-    assert.equal(page.verify.disabled, false);
-});
-
-test('email confirmation alone cannot enable booking without available slots', async () => {
-    const page = verificationPage(async (url) => ({ ok: true, json: async () => url === '/verify' ? { verified: true } : { status: 'Código enviado.' } }), 'false');
-    await page.issue.listeners.click();
-    page.code.value = '123456';
-    await page.verify.listeners.click();
-    assert.equal(page.controls.hidden, true);
-    assert.equal(page.submit.disabled, true);
+    assert.equal(pending[1].email, 'changed@example.com');
+    pending[1].resolve({ ok: true, json: async () => ({ status: 'sent' }) });
+    await new Promise((resolve) => setImmediate(resolve));
+    page.digits.forEach((input, index) => { input.value = String(index + 1); });
+    page.dialog.close();
+    page.form.listeners.submit({ preventDefault() {} });
+    assert.deepEqual(page.digits.map((input) => input.value), ['1', '2', '3', '4', '5', '6']);
 });
 
 function fakeClock() {
@@ -453,56 +417,85 @@ function fakeClock() {
     };
 }
 
-test('resend stays disabled for 299 seconds, enables at 300 seconds, and email switching does not bypass cooldown', async () => {
+test('closing and reopening during pending verification recovers the action after a late reply', async () => {
+    let resolveVerification;
+    let requests = 0;
+    const page = otpDialogPage(async (url) => {
+        if (url === '/issue') return { ok: true, json: async () => ({ status: 'Sent' }) };
+        requests++;
+        return new Promise((resolve) => { resolveVerification = resolve; });
+    });
+    page.form.listeners.submit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    page.digits.forEach((input, index) => { input.value = String(index + 1); });
+    const verification = page.submit.listeners.click();
+    assert.equal(page.submit.disabled, true);
+    page.dialog.close();
+    page.form.listeners.submit({ preventDefault() {} });
+    assert.equal(page.dialog.open, true);
+    resolveVerification({ ok: false, json: async () => ({ errors: { code: ['Código vencido.'] } }) });
+    await verification;
+    assert.equal(requests, 1);
+    assert.equal(page.submit.disabled, false);
+    assert.match(page.status.textContent, /intenta nuevamente/i);
+});
+
+test('resend and verification stay mutually exclusive while verification is pending', async () => {
+    const clock = fakeClock();
+    let resolveVerification;
+    const page = otpDialogPage(async (url) => url === '/issue'
+        ? { ok: true, json: async () => ({ status: 'Sent' }) }
+        : new Promise((resolve) => { resolveVerification = resolve; }), clock);
+    page.form.listeners.submit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    clock.advance(300000);
+    assert.equal(page.resendButton.disabled, false);
+    page.digits.forEach((input, index) => { input.value = String(index + 1); });
+    const verification = page.submit.listeners.click();
+    assert.equal(page.resendButton.disabled, true);
+    assert.equal(page.resendButton.hidden, true);
+    resolveVerification({ ok: false, json: async () => ({ errors: { code: ['Código vencido.'] } }) });
+    await verification;
+    assert.equal(page.resendButton.disabled, false);
+});
+
+test('OTP verification errors stay actionable and never submit the booking', async () => {
+    let submitted = false;
+    const page = otpDialogPage(async (url) => url === '/verify'
+        ? { ok: false, json: async () => ({ errors: { code: ['Código incorrecto.'] } }) }
+        : { ok: true, json: async () => ({ status: 'Sent' }) });
+    page.form.requestSubmit = () => { submitted = true; };
+    page.form.listeners.submit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    page.digits.forEach((input, index) => { input.value = String(index + 1); });
+    await page.submit.listeners.click();
+    assert.equal(page.dialog.open, true);
+    assert.match(page.status.textContent, /Código incorrecto/);
+    assert.equal(page.form.dataset.emailVerified, 'false');
+    assert.equal(submitted, false);
+});
+
+test('OTP resend displays only a centered MM:SS timer while cooling and enables one resend when ready', async () => {
     const clock = fakeClock();
     let sent = 0;
-    const page = verificationPage(async () => {
+    const page = otpDialogPage(async () => {
         sent++;
-        return { ok: true, json: async () => ({ status: 'Si el correo es válido, recibirás un código.' }) };
-    }, 'true', clock);
-    await page.issue.listeners.click();
+        return { ok: true, json: async () => ({ status: 'Sent' }) };
+    }, clock);
+    page.form.listeners.submit({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(sent, 1);
-    assert.equal(page.issue.disabled, true);
-    assert.equal(page.codeControls.hidden, false);
-    clock.advance(299999);
-    assert.equal(page.issue.disabled, true);
-    clock.advance(1);
-    assert.equal(page.issue.disabled, false);
-    await page.issue.listeners.click();
+    assert.equal(page.resend.textContent, '05:00');
+    assert.equal(page.resendButton.hidden, true);
+    clock.advance(299000);
+    assert.equal(page.resend.textContent, '00:01');
+    assert.equal(page.resendButton.hidden, true);
+    clock.advance(1000);
+    assert.equal(page.resend.textContent, '');
+    assert.equal(page.resendButton.hidden, false);
+    assert.equal(page.resendButton.disabled, false);
+    await page.resendButton.listeners.click();
     assert.equal(sent, 2);
-    page.email.value = 'other@example.com';
-    page.email.listeners.input();
-    page.email.value = 'guest@example.com';
-    page.email.listeners.input();
-    assert.equal(page.issue.disabled, true);
-});
-
-test('switching away from and back to a cooling email resumes its countdown', async () => {
-    const clock = fakeClock();
-    const page = verificationPage(async () => ({ ok: true, json: async () => ({ status: 'Código enviado.' }) }), 'true', clock);
-    await page.issue.listeners.click();
-    page.email.value = 'other@example.com';
-    page.email.listeners.input();
-    assert.equal(page.issue.disabled, false);
-    page.email.value = 'guest@example.com';
-    page.email.listeners.input();
-    assert.equal(page.issue.disabled, true);
-    clock.advance(300000);
-    assert.equal(page.issue.disabled, false);
-    assert.equal(clock.activeIntervals, 0);
-});
-
-test('resend countdown never overwrites verification results and stops after verification', async () => {
-    const clock = fakeClock();
-    const page = verificationPage(async (url) => ({ ok: true, json: async () => url === '/verify' ? { verified: true } : { status: 'Código enviado.' } }), 'true', clock);
-    await page.issue.listeners.click();
-    page.code.value = '123456';
-    await page.verify.listeners.click();
-    const verificationMessage = page.status.textContent;
-    assert.match(verificationMessage, /Correo verificado/);
-    assert.equal(clock.activeIntervals, 0);
-    clock.advance(300000);
-    assert.equal(page.status.textContent, verificationMessage);
 });
 
 test('changing professional refreshes offered services without submitting or retaining stale booking state', async () => {

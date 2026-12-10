@@ -30,7 +30,7 @@
                 </div>
                 <div class="divide-y divide-barvelio-border">
                     @foreach ($barbers as $barber)
-                        <article class="grid gap-3 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_auto] lg:items-center">
+                        <article id="professional-profile-{{ $barber->id }}" class="grid scroll-mt-20 gap-3 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_auto] lg:items-center">
                             <div class="flex min-w-0 items-center gap-3">
                                 <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-barvelio-surface-muted font-bold text-barvelio-gold-soft" aria-hidden="true">{{ str($barber->user->name)->substr(0, 1)->upper() }}</span>
                                 <div class="min-w-0">
@@ -63,6 +63,9 @@
                                 @csrf
                                 @method('PUT')
                                 <input type="hidden" name="form_context" value="barber-{{ $barber->id }}">
+                                @if (old('form_context') === 'barber-'.$barber->id)
+                                    <x-appointment-blocking-error :barbershop="$barbershop" :blocking-message="$errors->first('appointments') ?: null" />
+                                @endif
                                 <div>
                                     <p class="font-semibold text-barvelio-ivory">{{ $barber->user->name }}</p>
                                     <p class="text-sm text-barvelio-subtle">{{ $barber->user->email }}</p>
@@ -71,6 +74,7 @@
                                     <label for="display_name-{{ $barber->id }}" class="mb-2 block text-sm font-semibold text-barvelio-muted">Nombre para agenda</label>
                                     <input id="display_name-{{ $barber->id }}" name="display_name" type="text" value="{{ old('form_context') === 'barber-'.$barber->id ? old('display_name', $barber->display_name) : $barber->display_name }}" required class="block min-h-11 w-full rounded-lg border border-barvelio-border bg-barvelio-surface-muted px-3 py-2.5 text-sm text-barvelio-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold">
                                 </div>
+                                @if ($mayChangeManagedProfiles || ! $managedProfileUsers->has($barber->user_id))
                                 <div>
                                     <label for="active-{{ $barber->id }}" class="mb-2 block text-sm font-semibold text-barvelio-muted">Estado</label>
                                     <select id="active-{{ $barber->id }}" name="active" class="block min-h-11 w-full rounded-lg border border-barvelio-border bg-barvelio-surface-muted px-3 py-2.5 text-sm text-barvelio-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold">
@@ -78,6 +82,10 @@
                                         <option value="0" @selected(old('form_context') === 'barber-'.$barber->id ? ! old('active', $barber->active) : ! $barber->active)>Inactivo</option>
                                     </select>
                                 </div>
+                                @else
+                                    <input type="hidden" name="active" value="{{ (int) $barber->active }}">
+                                    <p class="text-sm text-barvelio-muted">Solo el propietario puede cambiar el estado de este perfil.</p>
+                                @endif
                             </form>
                             <x-slot:footer>
                                 <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-barvelio-border px-4 py-2.5 text-sm font-semibold text-barvelio-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold" x-on:click="hidePanel()">Cancelar</button>

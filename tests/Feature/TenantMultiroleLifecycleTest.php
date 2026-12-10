@@ -273,6 +273,28 @@ class TenantMultiroleLifecycleTest extends TestCase
         $this->assertDatabaseHas('membership_roles', ['membership_id' => $membership->id, 'role' => Membership::ROLE_BARBER]);
     }
 
+    public function test_member_form_can_clear_additional_roles_and_hides_forbidden_owner_controls(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $owner = Membership::factory()->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+        $admin = Membership::factory()->for($barbershop)->create(['role' => Membership::ROLE_ADMIN]);
+        $admin->additionalRoles()->create(['role' => Membership::ROLE_BARBER]);
+        $index = route('tenant.members.index', $barbershop);
+        $response = $this->actingAs($admin->user)->get($index)->assertOk();
+        $this->assertFalse(str_contains($response->getContent(), 'action="'.route('tenant.members.update', [$barbershop, $owner]).'"'));
+
+        $this->actingAs($owner->user)
+            ->from($index)
+            ->put(route('tenant.members.update', [$barbershop, $admin]), [
+                'role' => Membership::ROLE_ADMIN,
+                'status' => Membership::STATUS_ACTIVE,
+                'additional_roles_submitted' => '1',
+            ])
+            ->assertRedirect($index)
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('membership_roles', ['membership_id' => $admin->id, 'role' => Membership::ROLE_BARBER]);
+    }
+
     public function test_omitted_additional_roles_are_preserved_and_barber_profile_is_synchronized(): void
     {
         $barbershop = Barbershop::factory()->create();
@@ -353,9 +375,26 @@ class TenantMultiroleLifecycleTest extends TestCase
             ->put(route('tenant.members.update', [$barbershop, $membership], false), [
                 'role' => Membership::ROLE_BARBER,
                 'status' => Membership::STATUS_INACTIVE,
+                'form_context' => 'member-'.$membership->id,
             ])
             ->assertRedirect(route('tenant.members.index', $barbershop, false))
             ->assertSessionHasErrors('appointments');
+        $agenda = route('tenant.appointments.index', [
+            'barbershop' => $barbershop,
+            'barber_id' => $barber->id,
+            'date' => '2026-10-06',
+            'appointment' => $appointment->id,
+        ]);
+        $this->assertStringContainsString($agenda, session('errors')->first('appointments'));
+        $page = $this->followingRedirects()
+            ->from(route('tenant.members.index', $barbershop, false))
+            ->put(route('tenant.members.update', [$barbershop, $membership], false), [
+                'role' => Membership::ROLE_BARBER,
+                'status' => Membership::STATUS_INACTIVE,
+                'form_context' => 'member-'.$membership->id,
+            ])->assertOk();
+        $this->assertTrue(str_contains($page->getContent(), 'Revisar citas pendientes'), 'The blocking error must provide a link.');
+        $this->assertTrue(str_contains($page->getContent(), 'href="'.e($agenda).'"'), 'The link must open the blocked appointment.');
 
         $this->actingAs($owner)
             ->from(route('tenant.members.index', $barbershop, false))

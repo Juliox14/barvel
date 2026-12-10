@@ -18,14 +18,22 @@ final class BarberRoleLifecycle
             ->lockForUpdate()
             ->firstOrFail();
         $now = now($barbershop->timezone)->format('Y-m-d H:i:s');
-        $hasPendingAppointment = $barber->appointments()
+        $pendingAppointment = $barber->appointments()
             ->where('status', Appointment::STATUS_SCHEDULED)
             ->where('ends_at', '>', $now)
-            ->exists();
+            ->orderBy('starts_at')
+            ->orderBy('id')
+            ->first(['id', 'starts_at']);
 
-        if ($hasPendingAppointment) {
+        if ($pendingAppointment !== null) {
+            $agenda = route('tenant.appointments.index', [
+                'barbershop' => $barbershop,
+                'barber_id' => $barber->id,
+                'date' => $pendingAppointment->starts_at->toDateString(),
+                'appointment' => $pendingAppointment->id,
+            ]);
             throw ValidationException::withMessages([
-                $errorKey => ['No se puede retirar el acceso de barbero mientras existan citas pendientes o en curso. Resuelve las citas en '.route('tenant.appointments.index', $barbershop).'.'],
+                $errorKey => ['No se puede retirar el acceso de barbero mientras existan citas pendientes o en curso. Resuelve las citas en '.$agenda.'.'],
             ]);
         }
     }

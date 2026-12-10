@@ -31,13 +31,24 @@
             @if ($memberships->isNotEmpty())
                 <div class="hidden grid-cols-[minmax(0,1.5fr)_minmax(9rem,0.65fr)_minmax(9rem,0.75fr)_auto] gap-4 border-b border-barvelio-border px-6 py-3 text-xs font-semibold uppercase tracking-wide text-barvelio-subtle lg:grid">
                     <x-sortable-grid-heading column="name" label="Miembro" :sort="$sortState['sort']" :direction="$sortState['direction']" />
-                    <x-sortable-grid-heading column="role" label="Rol" :sort="$sortState['sort']" :direction="$sortState['direction']" />
+                    <x-sortable-grid-heading column="role" label="Rol principal" :sort="$sortState['sort']" :direction="$sortState['direction']" />
                     <x-sortable-grid-heading column="status" label="Acceso" :sort="$sortState['sort']" :direction="$sortState['direction']" />
                     <span class="text-right">Acciones</span>
                 </div>
                 <div class="divide-y divide-barvelio-border">
                     @foreach ($memberships as $membership)
-                        @php($isCurrentUser = Auth::id() === $membership->user_id)
+                                                @php
+                            $isCurrentUser = Auth::id() === $membership->user_id;
+                            $isOwnerTarget = $membership->role === \App\Models\Membership::ROLE_OWNER;
+                            $additionalRoles = $membership->additionalRoles->pluck('role')->all();
+                            $mayEdit = $actorIsOwner || (! $isOwnerTarget && $membership->role !== \App\Models\Membership::ROLE_ADMIN
+                                && ! in_array(\App\Models\Membership::ROLE_ADMIN, $additionalRoles, true));
+                            $editingThisMember = old('form_context') === 'member-'.$membership->id;
+                            $selectedAdditionalRoles = $editingThisMember && old('additional_roles_submitted') === '1'
+                                ? (array) old('additional_roles', [])
+                                : $additionalRoles;
+                            $professionalId = $professionalProfiles->get($membership->user_id);
+                        @endphp
                         <article class="grid gap-4 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(9rem,0.65fr)_minmax(9rem,0.75fr)_auto] lg:items-center">
                             <div class="flex min-w-0 items-center gap-3">
                                 <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-barvelio-surface-muted text-sm font-bold text-barvelio-gold-soft" aria-hidden="true">{{ str($membership->user->name)->substr(0, 1)->upper() }}</div>
@@ -53,8 +64,11 @@
                             </div>
 
                             <div class="flex items-center justify-between gap-3 lg:block">
-                                <span class="text-xs font-medium text-barvelio-subtle lg:hidden">Rol</span>
+                                <span class="text-xs font-medium text-barvelio-subtle lg:hidden">Rol principal</span>
                                 <span class="inline-flex rounded-lg border border-barvelio-border px-3 py-2 text-sm font-medium text-barvelio-muted">{{ $roleLabels[$membership->role] ?? $membership->role }}</span>
+                                @if ($additionalRoles !== [])
+                                    <span class="block text-xs text-barvelio-muted">Adicionales: {{ implode(', ', array_map(fn ($role) => $roleLabels[$role], $additionalRoles)) }}</span>
+                                @endif
                             </div>
 
                             <div class="flex items-center justify-between gap-3 lg:block">
@@ -73,7 +87,11 @@
                                 </span>
                             </div>
 
-                            <div class="flex justify-end">
+                            <div class="flex flex-wrap justify-end gap-2">
+                                @if ($professionalId !== null)
+                                    <a href="{{ route('tenant.barbers.index', $barbershop) }}#professional-profile-{{ $professionalId }}" class="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-barvelio-gold-soft underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2">Perfil profesional</a>
+                                @endif
+                                @if ($mayEdit)
                                 <button
                                     type="button"
                                     class="inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-barvelio-border px-4 py-2 text-sm font-semibold text-barvelio-muted transition hover:border-barvelio-border hover:bg-barvelio-surface-muted hover:text-barvelio-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold lg:w-auto"
@@ -82,14 +100,16 @@
                                 >
                                     Administrar
                                 </button>
+                                @endif
                             </div>
                         </article>
 
+                        @if ($mayEdit)
                         <x-form-slide-over
                             id="member-{{ $membership->id }}"
                             title="Administrar miembro"
                             description="Gestiona el rol y el acceso de esta persona."
-                            :open="old('form_context') === 'member-'.$membership->id"
+                            :open="$editingThisMember"
                         >
                             <div class="flex items-center gap-3 border-b border-barvelio-border pb-6">
                                 <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-barvelio-surface-muted text-base font-bold text-barvelio-gold-soft" aria-hidden="true">{{ str($membership->user->name)->substr(0, 1)->upper() }}</div>
@@ -99,30 +119,65 @@
                                 </div>
                             </div>
 
-                            <form id="membership-update-{{ $membership->id }}" method="POST" action="{{ route('tenant.members.update', [$barbershop, $membership]) }}" class="space-y-5 pt-6">
+                            <form id="membership-update-{{ $membership->id }}" method="POST" action="{{ route('tenant.members.update', [$barbershop, $membership]) }}" class="space-y-5 pt-6" x-data="{ primaryRole: @js($editingThisMember ? old('role', $membership->role) : $membership->role) }">
                                 @csrf
                                 @method('PUT')
                                 <input type="hidden" name="form_context" value="member-{{ $membership->id }}">
+                                <input type="hidden" name="additional_roles_submitted" value="1">
+                                @if ($editingThisMember)
+                                    <x-appointment-blocking-error :barbershop="$barbershop" :blocking-message="$errors->first('appointments') ?: null" />
+                                    @foreach ($errors->all() as $error)
+                                        @unless (in_array($error, $errors->get('appointments'), true))
+                                            <p role="alert" class="text-sm text-rose-300">{{ $error }}</p>
+                                        @endunless
+                                    @endforeach
+                                @endif
 
+                                @if ($isOwnerTarget || ! $actorIsOwner)
+                                    <p class="text-sm text-barvelio-muted">Rol principal: <strong>{{ $roleLabels[$membership->role] }}</strong></p>
+                                    <input type="hidden" name="role" value="{{ $membership->role }}">
+                                @else
                                 <div>
-                                    <label for="role-{{ $membership->id }}" class="mb-2 block text-sm font-semibold text-barvelio-muted">Rol</label>
-                                    <select id="role-{{ $membership->id }}" name="role" required class="block min-h-11 w-full rounded-lg border border-barvelio-border bg-barvelio-surface-muted px-3 py-2.5 text-sm text-barvelio-ivory transition focus:border-barvelio-gold focus:outline-none focus:ring-2 focus:ring-barvelio-gold/25" @if ($errors->has('role')) aria-invalid="true" @endif>
-                                        @foreach ($roleLabels as $role => $label)
-                                            <option value="{{ $role }}" @selected(old('role', $membership->role) === $role)>{{ $label }}</option>
+                                    <label for="role-{{ $membership->id }}" class="mb-2 block text-sm font-semibold text-barvelio-muted">Rol principal</label>
+                                    <select id="role-{{ $membership->id }}" name="role" x-model="primaryRole" required class="block min-h-11 w-full rounded-lg border border-barvelio-border bg-barvelio-surface-muted px-3 py-2.5 text-sm text-barvelio-ivory transition focus:border-barvelio-gold focus:outline-none focus:ring-2 focus:ring-barvelio-gold/25" @if ($errors->has('role')) aria-invalid="true" @endif>
+                                        @foreach (Arr::except($roleLabels, [\App\Models\Membership::ROLE_OWNER]) as $role => $label)
+                                            <option value="{{ $role }}" @selected(($editingThisMember ? old('role', $membership->role) : $membership->role) === $role)>{{ $label }}</option>
                                         @endforeach
                                     </select>
                                 </div>
 
+                                @endif
+
+                                @if ($actorIsOwner)
+                                    @php($offeredRoles = $isOwnerTarget ? ['barber'] : ['admin', 'barber'])
+                                    <fieldset class="space-y-2">
+                                        <legend class="text-sm font-semibold text-barvelio-muted">Roles adicionales</legend>
+                                        <p class="text-sm text-barvelio-muted">El rol principal no se repite aquí.</p>
+                                        @foreach ($offeredRoles as $extra)
+                                            <label class="flex min-h-10 items-center gap-3 text-sm text-barvelio-ivory" x-show="primaryRole !== @js($extra)" @if ($membership->role === $extra) x-cloak @endif>
+                                                <input type="checkbox" name="additional_roles[]" value="{{ $extra }}" @checked(in_array($extra, $selectedAdditionalRoles, true)) x-bind:disabled="primaryRole === @js($extra)" class="rounded border-barvelio-border bg-barvelio-surface-muted text-barvelio-gold focus:ring-barvelio-gold">
+                                                {{ $roleLabels[$extra] }}
+                                            </label>
+                                        @endforeach
+                                    </fieldset>
+                                @endif
+
+                                @if ($isOwnerTarget)
+                                    <p class="text-sm text-barvelio-muted">Estado de la membresía: <strong>{{ $statusLabels[$membership->status] }}</strong></p>
+                                    <input type="hidden" name="status" value="active">
+                                @else
                                 <div>
                                     <label for="status-{{ $membership->id }}" class="mb-2 block text-sm font-semibold text-barvelio-muted">Acceso</label>
                                     <select id="status-{{ $membership->id }}" name="status" required class="block min-h-11 w-full rounded-lg border border-barvelio-border bg-barvelio-surface-muted px-3 py-2.5 text-sm text-barvelio-ivory transition focus:border-barvelio-gold focus:outline-none focus:ring-2 focus:ring-barvelio-gold/25" @if ($errors->has('status')) aria-invalid="true" @endif>
                                         @foreach ($statusLabels as $status => $label)
-                                            <option value="{{ $status }}" @selected(old('status', $membership->status) === $status)>{{ $label }}</option>
+                                            <option value="{{ $status }}" @selected(($editingThisMember ? old('status', $membership->status) : $membership->status) === $status)>{{ $label }}</option>
                                         @endforeach
                                     </select>
                                 </div>
+                                @endif
                             </form>
 
+                            @unless ($isOwnerTarget)
                             <section class="mt-8 border-t border-barvelio-border pt-6" aria-labelledby="membership-danger-{{ $membership->id }}">
                                 <h3 id="membership-danger-{{ $membership->id }}" class="font-semibold text-rose-300">Zona de peligro</h3>
                                 <p class="mt-2 text-sm leading-6 text-barvelio-subtle">Al eliminar esta membresía, la persona perderá el acceso a {{ $barbershop->name }}.</p>
@@ -133,12 +188,14 @@
                                     <button type="submit" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-rose-400/35 px-3.5 py-2 text-sm font-semibold text-rose-200 transition hover:bg-rose-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">Eliminar membresía</button>
                                 </form>
                             </section>
+                            @endunless
 
                             <x-slot:footer>
                                 <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-barvelio-border px-4 py-2.5 text-sm font-semibold text-barvelio-muted transition hover:bg-barvelio-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold" x-on:click="hidePanel()">Cancelar</button>
                                 <button type="submit" form="membership-update-{{ $membership->id }}" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-barvelio-gold px-5 py-2.5 text-sm font-semibold text-barvelio-dark transition hover:bg-barvelio-gold-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold">Guardar cambios</button>
                             </x-slot:footer>
                         </x-form-slide-over>
+                        @endif
                     @endforeach
                 </div>
             @else

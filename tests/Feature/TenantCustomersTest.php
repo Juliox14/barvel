@@ -211,7 +211,7 @@ class TenantCustomersTest extends TestCase
             $navigation = $xpath->query('//nav[@aria-label="Navegación de barbería"]')->item(0);
 
             $this->assertNotNull($navigation);
-            foreach (['tenant.dashboard', 'tenant.personal.appointments.index', 'tenant.personal.customers.index', 'tenant.personal.availability.index', 'tenant.personal.profile.edit'] as $accessibleRoute) {
+            foreach (['tenant.dashboard', 'tenant.appointments.index', 'tenant.customers.index'] as $accessibleRoute) {
                 $this->assertSame(1, $xpath->query('.//a[@href="'.route($accessibleRoute, $barbershop).'"]', $navigation)->length);
             }
             foreach (['Equipo', 'Servicios', 'Horarios', 'Disponibilidad', 'Marca', 'Reportes', 'Inventario', 'Configuración', 'Próximamente'] as $label) {
@@ -268,7 +268,6 @@ class TenantCustomersTest extends TestCase
         $barber = User::factory()->create();
         Membership::factory()->for($owner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
         Membership::factory()->for($barber)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
-        Barber::factory()->for($barber)->for($barbershop)->create();
         $href = route('tenant.customers.index', $barbershop);
 
         $managerResponse = $this->actingAs($owner)->get(route('tenant.customers.index', $barbershop, false));
@@ -286,27 +285,6 @@ class TenantCustomersTest extends TestCase
         $this->actingAs($barber)
             ->get(route('tenant.dashboard', $barbershop, false))
             ->assertOk()
-            ->assertSee(route('tenant.personal.customers.index', $barbershop), false)
-            ->assertDontSee('href="'.$href.'"', false);
-    }
-
-    public function test_manager_with_barber_role_does_not_see_the_team_directory_in_personal_customers(): void
-    {
-        $barbershop = Barbershop::factory()->create();
-        $barber = Barber::factory()->for($barbershop)->create();
-        $barbershop->memberships()->where('user_id', $barber->user_id)->firstOrFail()
-            ->additionalRoles()->create(['role' => Membership::ROLE_ADMIN]);
-        $ownCustomer = Customer::factory()->for($barbershop)->create(['name' => 'Cliente habitual propio']);
-        CustomerPreference::factory()->for($ownCustomer)->create(['preferences' => ['preferred_barber_id' => $barber->id]]);
-        $otherBarber = Barber::factory()->for($barbershop)->create();
-        $otherCustomer = Customer::factory()->for($barbershop)->create(['name' => 'Cliente habitual de otro barbero']);
-        CustomerPreference::factory()->for($otherCustomer)->create(['preferences' => ['preferred_barber_id' => $otherBarber->id]]);
-
-        $this->actingAs($barber->user)
-            ->get(route('tenant.personal.customers.index', ['barbershop' => $barbershop, 'barber_id' => $otherBarber->id]))
-            ->assertOk()
-            ->assertSee('Cliente habitual propio')
-            ->assertDontSee('Cliente habitual de otro barbero');
-        $this->get(route('tenant.customers.index', $barbershop))->assertOk()->assertSee('Cliente habitual de otro barbero');
+            ->assertSee($href, false);
     }
 }

@@ -6,6 +6,12 @@
             <p class="mt-1 text-sm text-barvelio-muted">{{ $barbershop->name }} <span class="text-barvelio-subtle">· {{ $dashboard['schedule']['state_label'] }}</span></p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            @if ($dashboard['can_switch'])
+                <nav class="flex rounded-lg border border-barvelio-border p-1" aria-label="Cambiar vista del dashboard">
+                    <a href="{{ route('tenant.dashboard', ['barbershop' => $barbershop, 'view' => 'business']) }}" aria-current="page" class="rounded-md bg-barvelio-gold/10 px-3 py-2 text-sm font-semibold text-barvelio-gold-soft">Mi negocio</a>
+                    <a href="{{ route('tenant.dashboard', ['barbershop' => $barbershop, 'view' => 'personal']) }}" class="rounded-md px-3 py-2 text-sm font-medium text-barvelio-muted hover:text-barvelio-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold">Mi jornada</a>
+                </nav>
+            @endif
             <x-dashboard.refresh-button />
             @if ($dashboard['permissions']['create'])
                 <a href="{{ route('tenant.appointments.index', ['barbershop' => $barbershop, 'create' => 'appointment']) }}" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-barvelio-gold px-4 text-sm font-semibold text-barvelio-dark hover:bg-barvelio-gold-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold focus-visible:ring-offset-2 focus-visible:ring-offset-barvelio-canvas">

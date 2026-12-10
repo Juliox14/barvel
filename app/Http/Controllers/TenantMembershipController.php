@@ -37,7 +37,7 @@ final class TenantMembershipController extends Controller
         ];
         $sortState = TableSort::state($request, $sortColumns, 'name');
         $membershipsQuery = $barbershop->memberships()->getQuery()
-            ->with(['user', 'additionalRoles'])
+            ->with('user')
             ->join('users', 'users.id', '=', 'memberships.user_id')
             ->select('memberships.*');
         if ($sortState['requested']) {
@@ -50,8 +50,6 @@ final class TenantMembershipController extends Controller
         return view('tenant.members-index', [
             'barbershop' => $barbershop,
             'memberships' => $memberships,
-            'actorIsOwner' => $this->isActiveOwner($user, $barbershop),
-            'professionalProfiles' => $barbershop->barbers()->pluck('id', 'user_id'),
             'sortState' => $sortState,
             'roleLabels' => $this->roleLabels(),
             'statusLabels' => $this->statusLabels(),
@@ -126,11 +124,6 @@ final class TenantMembershipController extends Controller
     {
         abort_unless($membership->barbershop_id === $barbershop->id, 404);
         $this->authorizeManagement($barbershop);
-
-        if ($request->input('additional_roles_submitted') === '1' && ! $request->has('additional_roles')) {
-            $request->merge(['additional_roles' => []]);
-        }
-
         $validated = $request->validate([
             'role' => ['required', Rule::in($this->roles())],
             'additional_roles' => ['sometimes', 'array'],

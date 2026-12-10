@@ -38,13 +38,13 @@ export function slotAvailable(day, barberId, minute, busy, ignoreId = null) {
         && !busy.some(item => item.id !== ignoreId && item.date === day.date && Number(item.barber_id) === Number(barberId) && item.start < minute + 15 && item.end > minute);
 }
 
-export function createAgenda(initial, endpoint, personalSpace = false) {
+export function createAgenda(initial, endpoint) {
     return {
         data: initial,
         endpoint,
         date: initial.date,
         view: initial.view,
-        filters: personalSpace ? { service_id: initial.filters.service_id, status: initial.filters.status } : { ...initial.filters },
+        filters: { ...initial.filters },
         sort: 'time',
         direction: 'asc',
         filtersOpen: false,
@@ -99,7 +99,7 @@ export function createAgenda(initial, endpoint, personalSpace = false) {
                 const params = new URL(window.location.href).searchParams;
                 this.date = params.get('date') || this.data.today;
                 this.view = params.get('view') || (window.matchMedia('(max-width: 639px)').matches ? 'list' : 'day');
-                this.filters = Object.fromEntries((personalSpace ? ['service_id', 'status'] : ['barber_id', 'service_id', 'status']).map(key => [key, params.get(key) || '']));
+                this.filters = Object.fromEntries(['barber_id', 'service_id', 'status'].map(key => [key, params.get(key) || '']));
                 this.load();
             };
             window.addEventListener('popstate', this.popstateHandler);
@@ -433,7 +433,7 @@ export function createAgenda(initial, endpoint, personalSpace = false) {
             this.load();
             return true;
         },
-        clearFilters() { this.filters = personalSpace ? { service_id: '', status: '' } : { barber_id: '', service_id: '', status: '' }; this.load(); },
+        clearFilters() { this.filters = { barber_id: '', service_id: '', status: '' }; this.load(); },
         open(item) {
             this.selectedId = item.id;
             this.rescheduleStart = item.starts_at;

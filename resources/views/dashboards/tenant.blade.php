@@ -11,33 +11,11 @@
             <p class="mt-2">Actualizando la jornada… El contenido actual sigue disponible.</p>
         </div>
 
-        <div class="space-y-5" data-dashboard-content data-tenant="{{ $barbershop->slug }}" data-mode="{{ $businessDashboard && $personalDashboard ? 'combined' : ($businessDashboard ? 'business' : 'personal') }}" x-bind:aria-busy="loading ? 'true' : 'false'">
-            @if ($businessDashboard && $personalDashboard)
-                <section class="rounded-xl border border-barvelio-border bg-barvelio-surface p-4 sm:p-5" aria-labelledby="business-overview-heading">
-                    <div class="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                            <h2 id="business-overview-heading" class="font-bold text-barvelio-ivory">Resumen del negocio</h2>
-                            <p class="text-sm text-barvelio-muted">{{ $businessDashboard['date_label'] }}</p>
-                        </div>
-                        @if ($businessDashboard['tomorrow_url'])
-                            <x-ui.nav-link :href="route('tenant.appointments.index', $barbershop)">Agenda general</x-ui.nav-link>
-                        @endif
-                    </div>
-                    <dl class="mt-4 grid grid-cols-2 gap-3 border-t border-barvelio-border pt-3 sm:grid-cols-3">
-                        @foreach (['total' => 'Citas del negocio', 'remaining' => 'Por atender', 'working_barbers' => 'Barberos con jornada'] as $key => $label)
-                            <div>
-                                <dt class="text-sm text-barvelio-muted">{{ $label }}</dt>
-                                <dd class="text-xl font-bold tabular-nums text-barvelio-ivory">{{ $businessDashboard['metrics'][$key] }}</dd>
-                            </div>
-                        @endforeach
-                    </dl>
-                </section>
-            @elseif ($businessDashboard)
-                @include('dashboards.business', ['dashboard' => $businessDashboard])
-            @endif
-
-            @if ($personalDashboard)
-                @include('dashboards.personal', ['dashboard' => $personalDashboard])
+        <div data-dashboard-content data-tenant="{{ $barbershop->slug }}" data-mode="{{ $dashboard['mode'] }}" x-bind:aria-busy="loading ? 'true' : 'false'">
+            @if ($dashboard['mode'] === 'business')
+                @include('dashboards.business', ['barbershop' => $barbershop, 'dashboard' => $dashboard])
+            @else
+                @include('dashboards.personal', ['barbershop' => $barbershop, 'dashboard' => $dashboard])
             @endif
         </div>
     </div>

@@ -1,27 +1,26 @@
 <x-tenant-layout :barbershop="$barbershop" :role-label="$roleLabel" active-page="appointments" :can-manage-members="$canManageMembers">
     @php
-        $appointmentsIndexUrl = $personalRoutes['index'] ?? route('tenant.appointments.index', $barbershop);
-        $agendaSortHref = static function (string $column) use ($barbershop, $date, $personalSpace, $sortState): string {
+        $agendaSortHref = static function (string $column) use ($barbershop, $date, $agenda, $sortState): string {
             $direction = $sortState['sort'] === $column && $sortState['direction'] === 'asc' ? 'desc' : 'asc';
             $parameters = array_filter([
                 'barbershop' => $barbershop,
                 'date' => $date,
                 'view' => request()->query('view'),
-                'barber_id' => $personalSpace ? null : request()->query('barber_id'),
+                'barber_id' => request()->query('barber_id'),
                 'service_id' => request()->query('service_id'),
                 'status' => request()->query('status'),
                 'sort' => $column,
                 'direction' => $direction,
             ], static fn ($value): bool => $value !== null && $value !== '');
 
-            return route($personalSpace ? 'tenant.personal.appointments.index' : 'tenant.appointments.index', $parameters, false);
+            return route('tenant.appointments.index', $parameters, false);
         };
     @endphp
-    <div class="agenda" x-bind:data-view="view" x-data="operationalAgenda(@js($agenda), @js($appointmentsIndexUrl), @js($personalSpace))" x-bind:style="{ '--agenda-minute': pixelOffset(1) + 'px' }" x-on:keydown.escape.window="dragging = null; if (filtersOpen) closeFilters(); if (weekChooser) closeWeekChooser()">
+    <div class="agenda" x-bind:data-view="view" x-data="operationalAgenda(@js($agenda), @js(route('tenant.appointments.index', $barbershop)))" x-bind:style="{ '--agenda-minute': pixelOffset(1) + 'px' }" x-on:keydown.escape.window="dragging = null; if (filtersOpen) closeFilters(); if (weekChooser) closeWeekChooser()">
         <header class="agenda-header">
             <div class="agenda-heading">
-                <h1 class="text-2xl font-semibold tracking-tight text-barvelio-ivory" x-text="title">{{ $personalSpace ? 'Mis citas' : 'Agenda' }}</h1>
-                <p class="mt-1 text-xs text-barvelio-subtle">{{ $personalSpace ? 'Mis citas · Solo tu agenda profesional' : 'Tu jornada, de un vistazo.' }}</p>
+                <h1 class="text-2xl font-semibold tracking-tight text-barvelio-ivory" x-text="title">Agenda</h1>
+                <p class="mt-1 text-xs text-barvelio-subtle">Tu jornada, de un vistazo.</p>
             </div>
             <section aria-label="Resumen del día seleccionado" x-bind:aria-label="view === 'week' ? 'Resumen de la semana seleccionada' : 'Resumen del día seleccionado'" class="agenda-metrics">
                 <div class="agenda-metric"><strong x-text="data.metrics.total">{{ $agenda['metrics']['total'] }}</strong><span x-text="view === 'week' ? 'Citas de la semana' : 'Citas del día'">Citas del día</span></div>
@@ -297,7 +296,7 @@
 
         @if ($canCreateAppointments)
             <x-form-slide-over id="create-appointment" title="Crear cita" description="El horario se valida según el servicio y la disponibilidad real del barbero." :open="request('create') === 'appointment' || old('form_context') === 'create-appointment'">
-                <x-appointment-create-form :barbershop="$barbershop" :date="$date" :can-manage-appointments="$canManageAppointments" :barbers="$barbers" :services="$services" :customers="$customers" :selected-barber-id="$barber?->id" :agenda="true" :action="$personalRoutes['store'] ?? null" />
+                <x-appointment-create-form :barbershop="$barbershop" :date="$date" :can-manage-appointments="$canManageAppointments" :barbers="$barbers" :services="$services" :customers="$customers" :selected-barber-id="$barber?->id" :agenda="true" />
                 <x-slot:footer>
                     <button type="button" class="agenda-control" x-on:click="hidePanel()">Volver</button>
                     <button type="submit" form="appointment-create" class="agenda-control agenda-primary" x-bind:disabled="saving" x-text="saving ? 'Guardando…' : 'Crear cita'">Crear cita</button>

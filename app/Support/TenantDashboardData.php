@@ -42,7 +42,7 @@ final class TenantDashboardData
             $appointment,
             $barbershop,
             $now,
-            $mode === 'personal',
+            $mode === 'personal' && $canManageMembers ? $personalBarber?->id : null,
         ))->all();
         $next = $this->nextAppointment($dashboardAppointments, $now);
         $schedule = $this->schedule($barbershop, $personalBarber, $workingSchedules, $businessHours, $appointments, $today, $mode, $now, $timezone);
@@ -55,6 +55,7 @@ final class TenantDashboardData
 
         return [
             'mode' => $mode,
+            'can_switch' => $canManageMembers && $personalBarber !== null,
             'date' => $today,
             'date_label' => ucfirst($now->locale('es')->isoFormat('dddd D [de] MMMM')),
             'now_label' => $now->format('H:i'),
@@ -67,14 +68,14 @@ final class TenantDashboardData
             'classification' => $this->classifyAppointments($appointments, $now, $timezone),
             'tomorrow_url' => $this->containment->isSuspended($barbershop, 'appointments')
                 ? null
-                : $this->agendaUrl($barbershop, $tomorrow, $mode === 'personal'),
+                : $this->agendaUrl($barbershop, $tomorrow, $mode === 'personal' && $canManageMembers ? $personalBarber?->id : null),
             'schedule' => $schedule,
             'appointments' => $appointmentRows,
             'next' => $next === null ? null : $this->appointmentRow(
                 $next,
                 $barbershop,
                 $now,
-                $mode === 'personal',
+                $mode === 'personal' && $canManageMembers ? $personalBarber?->id : null,
             ),
             'next_label' => $this->nextLabel($next, $now),
             'next_empty_title' => $emptyHero['title'] ?? null,
@@ -252,7 +253,7 @@ final class TenantDashboardData
             'next_working_day' => $nextWorkingDate?->locale('es')->isoFormat('dddd D [de] MMMM'),
             'next_working_date' => $nextWorkingDate?->toDateString(),
             'next_working_url' => $nextWorkingDate !== null && ! $this->containment->isSuspended($barbershop, 'appointments')
-                ? $this->agendaUrl($barbershop, $nextWorkingDate->toDateString(), true)
+                ? $this->agendaUrl($barbershop, $nextWorkingDate->toDateString(), $personalBarber?->id)
                 : null,
             'next_gap' => $mode === 'personal' && $selected !== null
                 ? $this->nextGap($selected, $appointments, $now)
@@ -353,7 +354,7 @@ final class TenantDashboardData
             $links[] = ['label' => 'Agenda', 'url' => $this->agendaUrl(
                 $barbershop,
                 $date,
-                $mode === 'personal',
+                $mode === 'personal' && $canManageMembers ? $personalBarber?->id : null,
             )];
         }
         if ($mode === 'business' && $canManageMembers) {
@@ -489,7 +490,7 @@ final class TenantDashboardData
             && CarbonImmutable::parse($appointment->getRawOriginal('ends_at'), $now->timezone)->greaterThan($now));
     }
 
-    private function appointmentRow(Appointment $appointment, Barbershop $barbershop, CarbonImmutable $now, bool $personal = false): array
+    private function appointmentRow(Appointment $appointment, Barbershop $barbershop, CarbonImmutable $now, ?int $barberFilterId = null): array
     {
         $startsAt = CarbonImmutable::parse($appointment->getRawOriginal('starts_at'), $barbershop->timezone);
         $endsAt = CarbonImmutable::parse($appointment->getRawOriginal('ends_at'), $barbershop->timezone);
@@ -515,13 +516,14 @@ final class TenantDashboardData
             'price' => $appointment->price === null ? null : '$'.number_format((float) $appointment->price, 2, '.', ','),
             'status' => $appointment->status,
             'status_label' => $statusLabel,
-            'url' => route($personal ? 'tenant.personal.appointments.index' : 'tenant.appointments.index', [
+            'url' => route('tenant.appointments.index', array_filter([
                 'barbershop' => $barbershop,
                 'date' => $startsAt->toDateString(),
                 'appointment' => $appointment->id,
-            ]),
+                'barber_id' => $barberFilterId,
+            ], fn (mixed $value): bool => $value !== null)),
             'can_complete' => $canComplete,
-            'complete_url' => $canComplete ? route($personal ? 'tenant.personal.appointments.complete' : 'tenant.appointments.complete', [$barbershop, $appointment]) : null,
+            'complete_url' => $canComplete ? route('tenant.appointments.complete', [$barbershop, $appointment]) : null,
         ];
     }
 
@@ -603,12 +605,13 @@ final class TenantDashboardData
         return 'Comienza en '.$minutes.' '.($minutes === 1 ? 'minuto' : 'minutos').'.';
     }
 
-    private function agendaUrl(Barbershop $barbershop, string $date, bool $personal = false): string
+    private function agendaUrl(Barbershop $barbershop, string $date, ?int $barberId = null): string
     {
-        return route($personal ? 'tenant.personal.appointments.index' : 'tenant.appointments.index', [
+        return route('tenant.appointments.index', array_filter([
             'barbershop' => $barbershop,
             'date' => $date,
-        ]);
+            'barber_id' => $barberId,
+        ], fn (mixed $value): bool => $value !== null));
     }
 
     private function minutes(string $time): int

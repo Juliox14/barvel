@@ -28,7 +28,7 @@ class DashboardNavigationTest extends TestCase
         }
     }
 
-    public function test_tenant_settings_are_in_the_administration_sidebar_only_for_tenant_managers(): void
+    public function test_tenant_settings_are_in_the_account_menu_only_for_tenant_managers(): void
     {
         foreach ([Membership::ROLE_OWNER, Membership::ROLE_ADMIN, Membership::ROLE_BARBER, 'platform'] as $role) {
             $barbershop = Barbershop::factory()->create();
@@ -43,13 +43,13 @@ class DashboardNavigationTest extends TestCase
             @$document->loadHTML('<meta charset="UTF-8">'.$response->getContent());
             $xpath = new \DOMXPath($document);
             $menuLinks = $xpath->query('//details[@data-account-settings-menu]//a');
-            $settingsLinks = $xpath->query('//details[@data-account-settings-menu]//a[@href="'.route('tenant.settings.edit', $barbershop).'"]');
+            $settingsLinks = $xpath->query('//details[@data-account-settings-menu]//a[@href="'.route('tenant.settings.edit', $barbershop).'" and normalize-space(.)="Configuración de la barbería"]');
             $sidebarSettingsLinks = $xpath->query('//nav[@aria-label="Navegación de barbería"]//a[@href="'.route('tenant.settings.edit', $barbershop).'"]');
             $shouldSeeTenantSettings = in_array($role, [Membership::ROLE_OWNER, Membership::ROLE_ADMIN, 'platform'], true);
 
-            $this->assertSame(0, $settingsLinks->length);
-            $this->assertSame($shouldSeeTenantSettings ? 1 : 0, $sidebarSettingsLinks->length);
-            $this->assertSame(2, $menuLinks->length);
+            $this->assertSame($shouldSeeTenantSettings ? 1 : 0, $settingsLinks->length);
+            $this->assertSame(0, $sidebarSettingsLinks->length);
+            $this->assertSame($shouldSeeTenantSettings ? 3 : 2, $menuLinks->length);
         }
     }
 

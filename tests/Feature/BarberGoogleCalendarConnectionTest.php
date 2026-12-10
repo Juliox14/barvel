@@ -79,7 +79,7 @@ class BarberGoogleCalendarConnectionTest extends TestCase
             ->assertOk()
             ->assertSee('Google Calendar conectado')
             ->assertDontSee('Conectar Google Calendar')
-            ->assertSeeInOrder(['Mi espacio de barbero', 'Mi perfil profesional', 'Google Calendar conectado', 'Cuenta']);
+            ->assertSee('<nav class="mt-auto mb-4" aria-label="Integraciones de barbería">', false);
 
         $this->get(route('tenant.google-calendar.show', $barbershop, false))
             ->assertOk()

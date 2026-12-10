@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\TenantDashboard;
 use App\Support\TenantDashboardData;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 final class TenantDashboardController extends Controller
@@ -16,27 +17,31 @@ final class TenantDashboardController extends Controller
     {
         $user = $request->user();
         abort_unless($user instanceof User, 403);
+        $validated = $request->validate([
+            'view' => ['sometimes', 'string', Rule::in(['business', 'personal'])],
+        ]);
         $membership = TenantDashboard::membershipFor($user, $barbershop);
         $canManageMembers = $user->is_platform_admin || $membership?->canManageTenant() === true;
-        $hasBarberRole = $membership?->canWorkAsBarber() === true;
-        abort_unless($canManageMembers || $hasBarberRole, 403);
-
-        $personalBarber = $hasBarberRole ? Barber::query()
+        $personalBarber = Barber::query()
             ->where('barbershop_id', $barbershop->id)
             ->where('user_id', $user->id)
             ->where('active', true)
-            ->first() : null;
+            ->first();
+        $defaultMode = $canManageMembers ? 'business' : 'personal';
+        $mode = $validated['view'] ?? $defaultMode;
+
+        if ($mode === 'business') {
+            abort_unless($canManageMembers, 403);
+        } else {
+            abort_unless($canManageMembers || $membership?->canWorkAsBarber() === true, 403);
+            abort_unless(! $canManageMembers || $personalBarber !== null, 403);
+        }
 
         return view('dashboards.tenant', [
             'barbershop' => $barbershop,
             'roleLabel' => TenantDashboard::roleLabel($membership),
             'canManageMembers' => $canManageMembers,
-            'businessDashboard' => $canManageMembers
-                ? $dashboardData->build($barbershop, $user, $membership, null, true, 'business')
-                : null,
-            'personalDashboard' => ! $canManageMembers || $personalBarber !== null
-                ? $dashboardData->build($barbershop, $user, $membership, $personalBarber, $canManageMembers, 'personal')
-                : null,
+            'dashboard' => $dashboardData->build($barbershop, $user, $membership, $personalBarber, $canManageMembers, $mode),
         ]);
     }
 }

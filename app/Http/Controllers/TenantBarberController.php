@@ -63,11 +63,6 @@ final class TenantBarberController extends Controller
         return view('tenant.barbers-index', [
             'barbershop' => $barbershop,
             'barbers' => $barbers,
-            'mayChangeManagedProfiles' => $this->isActiveOwner($user, $barbershop),
-            'managedProfileUsers' => $barbershop->memberships()->where(function ($query): void {
-                $query->whereIn('role', [Membership::ROLE_OWNER, Membership::ROLE_ADMIN])
-                    ->orWhereHas('additionalRoles', fn ($roles) => $roles->where('role', Membership::ROLE_ADMIN));
-            })->pluck('user_id')->flip(),
             'sortState' => $sortState,
             'eligibleMemberships' => $eligibleMemberships,
             'roleLabel' => TenantDashboard::roleLabel(TenantDashboard::membershipFor($user, $barbershop)),

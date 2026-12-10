@@ -3,8 +3,9 @@ import { execFileSync } from 'node:child_process';
 
 const dashboardPath = '/barbershops/weekly-browser-test/dashboard';
 
-async function seedDashboard(page, scenario = 'next') {
+async function seedDashboard(page, scenario = 'next', multirole = false) {
     const env = { ...process.env, BARVEL_DASHBOARD_SCENARIO: scenario };
+    if (multirole) env.BARVEL_DASHBOARD_MULTIROLE = '1';
     execFileSync('php', ['tests/Browser/weekly-server.php', '--seed'], { env });
     const fixture = JSON.parse(execFileSync('php', ['tests/Browser/dashboard-seed.php', '--seed'], { env }).toString());
     await page.clock.setFixedTime(new Date(fixture.now));
@@ -43,39 +44,64 @@ async function assertKeyboardFocus(page, locator) {
     })).toBe(true);
 }
 
-test('owner sees business operations and can switch to a personal workday on desktop and mobile', async ({ page }, testInfo) => {
-    await seedDashboard(page);
+test('owner-barber sees unified business and personal dashboard on desktop and mobile', async ({ page }, testInfo) => {
+    await seedDashboard(page, 'next', true);
     await signIn(page, 'weekly@example.test');
     await page.goto(dashboardPath);
     await closeMobileNotices(page, testInfo);
 
+    await expect(page.locator('[data-dashboard-content]')).toHaveAttribute('data-mode', 'combined');
     await expect(page.getByRole('heading', { name: 'Resumen del negocio', exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Equipo de hoy' }).getByRole('heading', { name: 'Equipo de hoy', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Próximas citas', exact: true })).toBeVisible();
+    await expect(page.getByText('Citas del negocio', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Mi agenda de hoy' })).toBeVisible();
+    await expect(page.locator('#next-appointment-heading')).toHaveText('Owner next customer');
     const tenantNavigation = page.getByRole('navigation', { name: 'Navegación de barbería' });
-    await expect(tenantNavigation.getByText('Operación', { exact: true })).toBeVisible();
-    for (const label of ['Inicio', 'Agenda', 'Clientes', 'Equipo', 'Disponibilidad']) {
+    await expect(tenantNavigation.getByText('Administración', { exact: true })).toBeVisible();
+    await expect(tenantNavigation.getByText('Mi espacio de barbero', { exact: true })).toBeVisible();
+    for (const label of ['Inicio', 'Agenda general', 'Clientes', 'Equipo', 'Disponibilidad del equipo', 'Servicios', 'Mis citas', 'Mis servicios', 'Mi disponibilidad', 'Mi perfil profesional']) {
         await expect(tenantNavigation.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
-    await expect(tenantNavigation.getByText('Negocio', { exact: true })).toBeVisible();
-    await expect(page.getByText('Owner next customer', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Mi jornada', exact: true })).toBeVisible();
+    await expect(tenantNavigation.getByRole('link', { name: 'Inicio', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Mi jornada', exact: true })).toHaveCount(0);
     await expect(page.getByText('Ingresos cobrados', { exact: true })).toHaveCount(0);
     await expect(page.getByText('UTC', { exact: true })).toHaveCount(0);
-    await noHorizontalOverflow(page);
-
-    await page.getByRole('link', { name: 'Mi jornada', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '¡Hola, Browser!', exact: true })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Cambiar vista del dashboard' }).getByRole('link', { name: 'Mi jornada', exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(page.locator('#next-appointment-heading')).toHaveText('Owner next customer');
     const nextAppointment = page.getByRole('region', { name: 'Owner next customer' });
     await expect(nextAppointment.getByText('Precio del servicio: $45.00', { exact: true })).toBeVisible();
-    await assertKeyboardFocus(page, page.getByRole('link', { name: 'Ver cita', exact: true }));
     const detailsLink = page.getByRole('link', { name: 'Ver detalles', exact: true });
     await expect(detailsLink).toHaveAttribute('href', /appointment=\d+/);
+    await assertKeyboardFocus(page, page.getByRole('link', { name: 'Ver cita', exact: true }));
+    await noHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath('multirole-dashboard.png'), fullPage: true });
+    const teamUrl = await tenantNavigation.getByRole('link', { name: 'Equipo', exact: true }).getAttribute('href');
+    const profileUrl = await tenantNavigation.getByRole('link', { name: 'Mi perfil profesional', exact: true }).getAttribute('href');
+    const mobile = page.viewportSize().width < 1024;
+    if (mobile) {
+        await page.getByRole('button', { name: 'Abrir menú', exact: true }).click();
+        await expect(tenantNavigation.getByRole('link', { name: 'Agenda general', exact: true })).toBeInViewport();
+        await page.screenshot({ path: testInfo.outputPath('multirole-navigation.png') });
+        await page.keyboard.press('Escape');
+    }
     await detailsLink.click();
     await expect(page.getByRole('heading', { name: 'Detalles de la cita', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/my\/appointments/);
     await noHorizontalOverflow(page);
+
+    await page.goto(profileUrl);
+    await closeMobileNotices(page);
+    await expect(page.getByLabel('Nombre profesional')).toHaveValue('Owner barber profile');
+    await expect(tenantNavigation.getByRole('link', { name: 'Mi perfil profesional', exact: true })).toHaveAttribute('aria-current', 'page');
+    await page.screenshot({ path: testInfo.outputPath('multirole-profile.png'), fullPage: true });
+    await noHorizontalOverflow(page);
+
+    await page.goto(teamUrl);
+    await closeMobileNotices(page);
+    await page.locator('article').filter({ hasText: 'Browser test owner' }).getByRole('button', { name: 'Administrar', exact: true }).click();
+    const teamForm = page.getByRole('dialog', { name: 'Administrar miembro' });
+    await expect(teamForm.getByRole('checkbox', { name: 'Barbero', exact: true })).toBeChecked();
+    await expect(teamForm.getByRole('checkbox', { name: 'Administrador', exact: true })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('multirole-team.png') });
+    await page.keyboard.press('Escape');
+    await expect(teamForm).not.toBeVisible();
 });
 
 test('barber sees the next personal appointment without administrative content on desktop and mobile', async ({ page }, testInfo) => {
@@ -88,11 +114,11 @@ test('barber sees the next personal appointment without administrative content o
     await expect(page.getByText('Mi jornada', { exact: true })).toBeVisible();
     await expect(page.locator('#next-appointment-heading')).toHaveText('Personal next customer');
     const tenantNavigation = page.getByRole('navigation', { name: 'Navegación de barbería' });
-    await expect(tenantNavigation.getByText('Mi trabajo', { exact: true })).toBeVisible();
-    for (const label of ['Inicio', 'Mi agenda', 'Mis clientes', 'Mis servicios', 'Mi perfil']) {
+    await expect(tenantNavigation.getByText('Mi espacio de barbero', { exact: true })).toBeVisible();
+    for (const label of ['Inicio', 'Mis citas', 'Mis clientes', 'Mis servicios', 'Mi perfil profesional']) {
         await expect(tenantNavigation.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
-    for (const label of ['Clientes', 'Equipo', 'Disponibilidad', 'Horarios', 'Servicios']) {
+    for (const label of ['Clientes', 'Equipo', 'Disponibilidad del equipo', 'Horarios', 'Servicios']) {
         await expect(tenantNavigation.getByRole('link', { name: label, exact: true })).toHaveCount(0);
     }
     await expect(page.getByText('Comienza en', { exact: false })).toBeVisible();
@@ -168,7 +194,7 @@ test('dashboard refresh keeps server-rendered content on failure and succeeds on
 
 for (const role of ['owner', 'barber']) {
     test(`${role} dashboard adapts to tablet and laptop widths`, async ({ page }, testInfo) => {
-        await seedDashboard(page);
+        await seedDashboard(page, 'next', role === 'owner');
         await signIn(page, role === 'owner' ? 'weekly@example.test' : 'dashboard.barber@example.test');
 
         for (const width of [768, 1280]) {
@@ -176,16 +202,20 @@ for (const role of ['owner', 'barber']) {
             await page.goto(dashboardPath);
             await closeMobileNotices(page);
             await expect(page.getByRole('heading', { name: role === 'owner' ? 'Resumen del negocio' : '¡Hola, Browser!', exact: true })).toBeVisible();
-            if (role === 'barber') {
+            if (role === 'owner') {
+                await expect(page.locator('[data-dashboard-content]')).toHaveAttribute('data-mode', 'combined');
+                await expect(page.getByRole('region', { name: 'Mi agenda de hoy' })).toBeVisible();
+            } else {
+                await expect(page.locator('[data-dashboard-content]')).toHaveAttribute('data-mode', 'personal');
                 await expect(page.getByText('Mi jornada', { exact: true })).toBeVisible();
             }
             await noHorizontalOverflow(page);
 
             if (width < 1024) {
                 await page.getByRole('button', { name: 'Abrir menú', exact: true }).click();
-                await expect(page.getByRole('navigation', { name: 'Navegación de barbería' }).getByRole('link', { name: role === 'owner' ? 'Agenda' : 'Mi agenda', exact: true })).toBeInViewport();
+                await expect(page.getByRole('navigation', { name: 'Navegación de barbería' }).getByRole('link', { name: role === 'owner' ? 'Agenda general' : 'Mis citas', exact: true })).toBeInViewport();
                 await page.keyboard.press('Escape');
-                await expect(page.getByRole('navigation', { name: 'Navegación de barbería' }).getByRole('link', { name: role === 'owner' ? 'Agenda' : 'Mi agenda', exact: true })).not.toBeInViewport();
+                await expect(page.getByRole('navigation', { name: 'Navegación de barbería' }).getByRole('link', { name: role === 'owner' ? 'Agenda general' : 'Mis citas', exact: true })).not.toBeInViewport();
                 await expect(page.getByRole('button', { name: 'Abrir menú', exact: true })).toBeFocused();
             } else {
                 await page.getByRole('button', { name: 'Contraer menú lateral', exact: true }).click();
@@ -201,7 +231,7 @@ for (const role of ['owner', 'barber']) {
                 }
                 await expect(sidebar.locator('.bh-brand img:visible')).toHaveCount(1);
                 await expect(sidebar.locator('.bh-brand img:visible')).toHaveAttribute('src', /images\/isotipo\.png$/);
-                await expect(sidebar.getByRole('link', { name: role === 'owner' ? 'Agenda' : 'Mi agenda', exact: true })).toBeVisible();
+                await expect(sidebar.getByRole('link', { name: role === 'owner' ? 'Agenda general' : 'Mis citas', exact: true })).toBeVisible();
                 await page.screenshot({ path: testInfo.outputPath(`${role}-${width}-collapsed.png`), fullPage: true });
                 await noHorizontalOverflow(page);
                 await page.reload();
@@ -372,7 +402,7 @@ test('Calendar dialog owns Escape before the underlying mobile sidebar', async (
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
     if (mobile) {
-        const agenda = page.getByRole('navigation', { name: 'Navegación de barbería' }).getByRole('link', { name: 'Mi agenda', exact: true });
+        const agenda = page.getByRole('navigation', { name: 'Navegación de barbería' }).getByRole('link', { name: 'Mis citas', exact: true });
         await expect(agenda).toBeInViewport();
         await page.keyboard.press('Escape');
         await expect(agenda).not.toBeInViewport();

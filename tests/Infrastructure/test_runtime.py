@@ -52,18 +52,26 @@ class RuntimeEntrypointTests(unittest.TestCase):
 
 
 class ProductionComposeTests(unittest.TestCase):
-    def compose_config(self, output_format: str = "json") -> dict[str, Any]:
+    def test_legacy_image_keys_do_not_supply_production_images(self) -> None:
+        template = (ROOT / "deploy/templates/compose.env.example").read_text(encoding="utf-8")
+        for role in ("APP", "WEB"):
+            self.assertNotIn(f"BARVEL_{role}_IMAGE=", template)
+            self.assertNotIn(f"BARVEL_RELEASE_{role}_IMAGE=", template)
+        self.compose_config("quiet", legacy=True)
+
+    def compose_config(self, output_format: str = "json", *, legacy: bool = False) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as directory:
             app_env_file = Path(directory) / "app.env"
             password_file = Path(directory) / "postgres-password"
             app_env_file.write_text("APP_KEY=base64:test-only-value\n", encoding="utf-8")
             password_file.write_text("test-only-password\n", encoding="utf-8")
             env_file = Path(directory) / "compose.env"
+            prefix = "BARVEL" if legacy else "BARVEL_RELEASE"
             env_file.write_text(
                 "\n".join(
                     [
-                        "BARVEL_APP_IMAGE=ghcr.io/example/barvel-app@sha256:" + "a" * 64,
-                        "BARVEL_WEB_IMAGE=ghcr.io/example/barvel-web@sha256:" + "b" * 64,
+                        f"{prefix}_APP_IMAGE=ghcr.io/example/barvel-app@sha256:" + "a" * 64,
+                        f"{prefix}_WEB_IMAGE=ghcr.io/example/barvel-web@sha256:" + "b" * 64,
                         f"BARVEL_ENV_FILE={app_env_file}",
                         f"PG_PASSWORD_FILE={password_file}",
                         "APP_HOST=barvel.example.test",
@@ -99,6 +107,11 @@ class ProductionComposeTests(unittest.TestCase):
                 check=False,
             )
 
+        if legacy:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("BARVEL_RELEASE_", result.stderr)
+            return {}
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         return json.loads(result.stdout) if output_format == "json" else {}
 

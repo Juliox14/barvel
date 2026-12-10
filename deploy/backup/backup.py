@@ -55,7 +55,6 @@ class BackupService:
             if not config["provider_configured"]:
                 raise BackupError("Encrypted off-site backup provider is not configured; backup remains pending.")
             restic_env = self._load_restic_environment(config)
-            manifest = self._release_manifest(environ)
             if not restic_env:
                 raise BackupError("Root-owned restic environment is unavailable; no backup was created.")
 
@@ -63,12 +62,14 @@ class BackupService:
             if lock_held:
                 if environ.get("BACKUP_REASON") != "predeploy":
                     raise BackupError("Predeploy lock bypass requires BACKUP_REASON=predeploy.")
-                if not self._valid_image(environ.get("BARVEL_APP_IMAGE"), "app") or not self._valid_image(environ.get("BARVEL_WEB_IMAGE"), "web"):
+                if not self._valid_image(environ.get("BARVEL_RELEASE_APP_IMAGE"), "app") or not self._valid_image(environ.get("BARVEL_RELEASE_WEB_IMAGE"), "web"):
                     raise BackupError("Predeploy backup requires trusted immutable app and web image digests.")
-            else:
-                manifest = self._manifest_from_disk()
 
             with self._operation_lock(Path(config["operation_lock"]), lock_held, lock_timeout):
+                transition = self.manifest_path.with_name("release-transition.json")
+                if not lock_held and transition.exists():
+                    raise BackupError("Release transition incomplete; resolve it before scheduled backup.")
+                manifest = self._release_manifest(environ) if lock_held else self._manifest_from_disk()
                 staging_root = self._staging_root(Path(config["staging_dir"]))
                 stage = Path(tempfile.mkdtemp(prefix="backup-", dir=staging_root))
                 os.chmod(stage, 0o700)
@@ -77,8 +78,8 @@ class BackupService:
                 compose_env = {
                     "PATH": "/usr/bin:/bin",
                     "LANG": "C.UTF-8",
-                    "BARVEL_APP_IMAGE": manifest["app_image"],
-                    "BARVEL_WEB_IMAGE": manifest["web_image"],
+                    "BARVEL_RELEASE_APP_IMAGE": manifest["app_image"],
+                    "BARVEL_RELEASE_WEB_IMAGE": manifest["web_image"],
                 }
                 self._run_to_file([
                     "/usr/bin/docker", "compose", "--project-name", "barvel", "--file", config["compose_file"],
@@ -165,8 +166,8 @@ class BackupService:
 
     def _release_manifest(self, environ: dict[str, str]) -> dict[str, str]:
         if environ.get("BARVEL_OPERATION_LOCK_HELD") == "1":
-            app_image = environ.get("BARVEL_APP_IMAGE", "")
-            web_image = environ.get("BARVEL_WEB_IMAGE", "")
+            app_image = environ.get("BARVEL_RELEASE_APP_IMAGE", "")
+            web_image = environ.get("BARVEL_RELEASE_WEB_IMAGE", "")
             if self._valid_image(app_image, "app") and self._valid_image(web_image, "web"):
                 return {"app_image": app_image, "web_image": web_image}
         return self._manifest_from_disk()
@@ -195,6 +196,8 @@ class BackupService:
             root / "config/compose.production.yml",
             root / "config/compose.env",
             root / "config/backup.json",
+            root / "state/current.json",
+            root / "state/releases.json",
             root / "secrets/app.env",
             root / "secrets/postgres-password",
         )

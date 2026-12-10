@@ -1,7 +1,10 @@
-@props(['barbershop', 'roleLabel', 'activePage' => 'dashboard', 'canManageMembers' => false, 'canManageBranding' => false, 'canViewCustomers' => false])
+@props(['barbershop', 'roleLabel', 'activePage' => 'dashboard', 'canManageMembers' => false, 'canManageBranding' => false, 'canViewCustomers' => false, 'personalDashboard' => false])
 
 @php
-    $showGoogleCalendarConnectionButton = $canConnectGoogleCalendar;
+    $personalNavigation = $personalDashboard || request()->routeIs('tenant.personal.*')
+        || ($isManagerBarber && request()->routeIs('tenant.barber-services.self.edit', 'tenant.google-calendar.show'));
+    $homeUrl = route('tenant.dashboard', $personalNavigation ? ['barbershop' => $barbershop, 'view' => 'personal'] : ['barbershop' => $barbershop]);
+    $showGoogleCalendarConnectionButton = $canConnectGoogleCalendar && ! ($canManageMembers && $isManagerBarber);
     $googleCalendarConnected = $googleCalendarConnection?->connected_at !== null;
     $googleCalendarButtonLabel = $googleCalendarConnected
         ? 'Google Calendar conectado'
@@ -29,7 +32,7 @@
                 :class="{ 'translate-x-0': menuOpen, 'bh-sidebar--collapsed': sidebarCollapsed }"
             >
                 <div class="bh-sidebar__header flex items-center justify-between gap-4 px-3">
-                    <a href="{{ route('tenant.dashboard', $barbershop) }}" class="bh-brand" aria-label="Barvel, inicio">
+                    <a href="{{ $homeUrl }}" class="bh-brand" aria-label="Barvel, inicio">
                         <img src="{{ asset('images/logo.png') }}" alt="Barvel" class="bh-brand__wordmark h-10 w-auto shrink-0 object-contain">
                         <img src="{{ asset('images/isotipo.png') }}" alt="Barvel" width="40" height="40" class="bh-brand__isotype h-10 w-10 shrink-0 object-contain">
                     </a>
@@ -47,7 +50,7 @@
                     @else
                         <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-barvelio-subtle">Mi trabajo</p>
                     @endif
-                    <x-ui.nav-link :href="route('tenant.dashboard', $barbershop)" :active="$activePage === 'dashboard'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
+                    <x-ui.nav-link :href="$homeUrl" :active="$activePage === 'dashboard'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
                         <x-ui.icon name="home" class="h-5 w-5" />
                         Inicio
                     </x-ui.nav-link>
@@ -111,11 +114,16 @@
                             </div>
                         </details>
                     @else
-                        <x-ui.nav-link :href="route('tenant.appointments.index', $barbershop)" :active="$activePage === 'appointments'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
+                        <x-ui.nav-link :href="route($personalNavigation ? 'tenant.personal.appointments.index' : 'tenant.appointments.index', $barbershop)" :active="$activePage === 'appointments'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
                             <x-ui.icon name="calendar" class="h-5 w-5" />
                             Mi agenda
                         </x-ui.nav-link>
-                        @if ($canViewCustomers)
+                        @if ($personalNavigation)
+                            <x-ui.nav-link :href="route('tenant.personal.availability.index', $barbershop)" :active="$activePage === 'barber-availability'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
+                                <x-ui.icon name="hours" class="h-5 w-5" />
+                                Mi disponibilidad
+                            </x-ui.nav-link>
+                        @elseif ($canViewCustomers)
                             <x-ui.nav-link :href="route('tenant.customers.index', $barbershop)" :active="$activePage === 'customers'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
                                 <x-ui.icon name="clients" class="h-5 w-5" />
                                 Mis clientes
@@ -182,7 +190,7 @@
                 <x-credits-footer />
             </div>
         </div>
-        @if ($canConnectGoogleCalendar)
+        @if ($showGoogleCalendarConnectionButton)
             @include('tenant.partials.google-calendar-modal')
         @endif
         @isset($feedback)

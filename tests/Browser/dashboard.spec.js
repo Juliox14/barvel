@@ -59,20 +59,44 @@ test('owner sees business operations and can switch to a personal workday on des
     }
     await expect(tenantNavigation.getByText('Negocio', { exact: true })).toBeVisible();
     await expect(page.getByText('Owner next customer', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Mi jornada', exact: true })).toBeVisible();
+    const switchToBarber = page.getByRole('link', { name: 'Cambiar a Barbero', exact: true });
+    await expect(switchToBarber).toBeInViewport();
+    await expect(switchToBarber).toHaveAttribute('href', /dashboard\?view=personal$/);
     await expect(page.getByText('Ingresos cobrados', { exact: true })).toHaveCount(0);
     await expect(page.getByText('UTC', { exact: true })).toHaveCount(0);
     await noHorizontalOverflow(page);
 
-    await page.getByRole('link', { name: 'Mi jornada', exact: true }).click();
+    await page.getByRole('button', { name: 'Actualizar', exact: true }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(switchToBarber).toBeFocused();
+    await expect(switchToBarber).not.toHaveCSS('box-shadow', 'none');
+    await page.screenshot({ path: testInfo.outputPath('management-dashboard-switch.png') });
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/dashboard\?view=personal$/);
     await expect(page.getByRole('heading', { name: '¡Hola, Browser!', exact: true })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Cambiar vista del dashboard' }).getByRole('link', { name: 'Mi jornada', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: 'Resumen del negocio' })).toHaveCount(0);
+    await expect(tenantNavigation.getByRole('link', { name: 'Mi agenda', exact: true })).toHaveAttribute('href', /\/my\/appointments$/);
+    for (const label of ['Agenda', 'Clientes', 'Mis clientes', 'Equipo']) {
+        await expect(tenantNavigation.getByRole('link', { name: label, exact: true })).toHaveCount(0);
+    }
+    const switchToOwner = page.getByRole('link', { name: 'Cambiar a Propietario', exact: true });
+    await expect(switchToOwner).toBeInViewport();
+    await page.getByRole('button', { name: 'Actualizar', exact: true }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(switchToOwner).toBeFocused();
+    await expect(switchToOwner).not.toHaveCSS('box-shadow', 'none');
+    await noHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath('personal-dashboard-switch.png') });
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/dashboard\?view=business$/);
+    await expect(page.getByRole('heading', { name: 'Resumen del negocio' })).toBeVisible();
+    await switchToBarber.click();
     await expect(page.locator('#next-appointment-heading')).toHaveText('Owner next customer');
     const nextAppointment = page.getByRole('region', { name: 'Owner next customer' });
     await expect(nextAppointment.getByText('Precio del servicio: $45.00', { exact: true })).toBeVisible();
     await assertKeyboardFocus(page, page.getByRole('link', { name: 'Ver cita', exact: true }));
     const detailsLink = page.getByRole('link', { name: 'Ver detalles', exact: true });
-    await expect(detailsLink).toHaveAttribute('href', /appointment=\d+/);
+    await expect(detailsLink).toHaveAttribute('href', /\/my\/appointments\?.*appointment=\d+/);
     await detailsLink.click();
     await expect(page.getByRole('heading', { name: 'Detalles de la cita', exact: true })).toBeVisible();
     await noHorizontalOverflow(page);
@@ -86,6 +110,7 @@ test('barber sees the next personal appointment without administrative content o
 
     await expect(page.getByRole('heading', { name: '¡Hola, Browser!', exact: true })).toBeVisible();
     await expect(page.getByText('Mi jornada', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Cambiar a / })).toHaveCount(0);
     await expect(page.locator('#next-appointment-heading')).toHaveText('Personal next customer');
     const tenantNavigation = page.getByRole('navigation', { name: 'Navegación de barbería' });
     await expect(tenantNavigation.getByText('Mi trabajo', { exact: true })).toBeVisible();

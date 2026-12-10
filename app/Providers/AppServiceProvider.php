@@ -66,6 +66,7 @@ class AppServiceProvider extends ServiceProvider
 
             $view->with('canManageBranding', $membership?->role === Membership::ROLE_OWNER);
             $view->with('canViewCustomers', $canViewCustomers);
+            $view->with('isManagerBarber', $barber !== null && $membership?->canManageTenant() === true && $membership->canWorkAsBarber());
             $view->with('googleCalendarBarber', $barber);
             $view->with('googleCalendarConnection', $barber?->googleCalendarConnection);
             $view->with('canConnectGoogleCalendar', $barber !== null);

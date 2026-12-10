@@ -11,6 +11,7 @@ use App\Models\Membership;
 use App\Models\Service;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class RoleDashboardTest extends TestCase
@@ -196,12 +197,17 @@ class RoleDashboardTest extends TestCase
                 ]));
     }
 
-    public function test_manager_can_switch_between_business_and_own_personal_dashboard_without_changing_role(): void
+    #[TestWith([Membership::ROLE_OWNER, 'Propietario'])]
+    #[TestWith([Membership::ROLE_ADMIN, 'Administrador'])]
+    #[TestWith([Membership::ROLE_BARBER, 'Administrador'])]
+    public function test_manager_can_switch_between_business_and_own_personal_dashboard_without_changing_role(string $primaryRole, string $roleLabel): void
     {
         $this->travelTo('2026-10-05 08:00:00 America/Mexico_City');
         $shop = Barbershop::factory()->create(['timezone' => 'America/Mexico_City']);
         $user = User::factory()->create();
-        Membership::factory()->for($user)->for($shop)->create(['role' => Membership::ROLE_ADMIN]);
+        $membership = Membership::factory()->for($user)->for($shop)->create(['role' => $primaryRole]);
+        $additionalRole = $primaryRole === Membership::ROLE_BARBER ? Membership::ROLE_ADMIN : Membership::ROLE_BARBER;
+        $membership->additionalRoles()->create(['role' => $additionalRole]);
         $barber = Barber::factory()->for($shop)->for($user)->create(['active' => true]);
         $otherBarber = Barber::factory()->for($shop)->create(['active' => true]);
         BusinessHour::factory()->for($shop)->create([
@@ -220,25 +226,87 @@ class RoleDashboardTest extends TestCase
             'starts_at' => '2026-10-05 11:00:00', 'ends_at' => '2026-10-05 11:30:00',
         ]);
 
-        $this->actingAs($user)->get(route('tenant.dashboard', ['barbershop' => $shop, 'view' => 'personal'], false))
+        $dashboardUrl = route('tenant.dashboard', $shop);
+        $personalUrl = $dashboardUrl.'?view=personal';
+        $businessUrl = $dashboardUrl.'?view=business';
+        $personalAgenda = route('tenant.personal.appointments.index', $shop);
+        $businessAgenda = route('tenant.appointments.index', $shop);
+        $customers = route('tenant.customers.index', $shop);
+        $availability = route('tenant.personal.availability.index', $shop);
+
+        $this->actingAs($user)->get($dashboardUrl)
             ->assertOk()
+            ->assertSee('Cambiar a Barbero')
+            ->assertSee('href="'.$personalUrl.'"', false)
+            ->assertSee('Resumen del negocio')
+            ->assertSee('href="'.$businessAgenda.'"', false)
+            ->assertDontSee('Mi jornada')
+            ->assertDontSee($personalAgenda);
+
+        $this->get($personalUrl)
+            ->assertOk()
+            ->assertSee('Cambiar a '.$roleLabel)
+            ->assertSee('href="'.$businessUrl.'"', false)
+            ->assertSee('href="'.$personalAgenda.'"', false)
+            ->assertSee('href="'.$personalAgenda.'?create=appointment"', false)
+            ->assertSee('href="'.$availability.'"', false)
+            ->assertDontSee($businessAgenda)
+            ->assertDontSee($customers)
+            ->assertDontSee('Resumen del negocio')
             ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'personal'
                 && $dashboard['can_switch'] === true
                 && count($dashboard['appointments']) === 1
                 && $dashboard['appointments'][0]['id'] === $ownAppointment->id
-                && str_contains($dashboard['appointments'][0]['url'], 'barber_id='.$barber->id)
-                && str_contains(collect($dashboard['links'])->firstWhere('label', 'Agenda')['url'], 'barber_id='.$barber->id)
-                && collect($dashboard['links'])->contains('label', 'Google Calendar')
-                && collect($dashboard['links'])->contains('label', 'Mis servicios'));
+                && str_starts_with($dashboard['appointments'][0]['url'], $personalAgenda.'?')
+                && str_starts_with($dashboard['tomorrow_url'], $personalAgenda.'?'));
 
-        $this->assertSame(Membership::ROLE_ADMIN, $user->fresh()->memberships()->firstOrFail()->role);
+        foreach ([$personalAgenda, $availability, route('tenant.barber-services.self.edit', $shop)] as $ownPage) {
+            $this->get($ownPage)
+                ->assertOk()
+                ->assertSee('href="'.$personalUrl.'"', false)
+                ->assertSee('href="'.$personalAgenda.'"', false)
+                ->assertDontSee($businessAgenda)
+                ->assertDontSee($customers);
+        }
 
-        $this->actingAs($user)->get(route('tenant.dashboard', ['barbershop' => $shop, 'view' => 'business'], false))
+        $branding = route('tenant.branding.edit', $shop);
+        $business = $this->get($businessUrl)
             ->assertOk()
+            ->assertSee('Cambiar a Barbero')
             ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'business'
-                && $dashboard['can_switch'] === true
                 && $dashboard['metrics']['working_barbers'] === 2
                 && $dashboard['schedule']['state'] === 'outside_hours');
+        if ($primaryRole === Membership::ROLE_OWNER) {
+            $business->assertSee('href="'.$branding.'"', false);
+        } else {
+            $business->assertDontSee('href="'.$branding.'"', false);
+        }
+        $this->assertSame($primaryRole, $membership->fresh()->role);
+        $this->assertSame([$additionalRole], $membership->additionalRoles()->pluck('role')->all());
+    }
+
+    public function test_a_profile_without_an_effective_barber_role_does_not_grant_the_personal_dashboard_in_any_tenant(): void
+    {
+        $shop = Barbershop::factory()->create();
+        $otherShop = Barbershop::factory()->create();
+        $user = User::factory()->create();
+        Membership::factory()->for($user)->for($shop)->create(['role' => Membership::ROLE_OWNER]);
+        Barber::factory()->for($shop)->for($user)->create(['active' => true]);
+
+        $membership = Membership::factory()->for($user)->for($otherShop)->create(['role' => Membership::ROLE_ADMIN]);
+        $role = $membership->additionalRoles()->create(['role' => Membership::ROLE_BARBER]);
+        $barber = Barber::factory()->for($otherShop)->for($user)->create(['active' => true]);
+        $personalUrl = route('tenant.dashboard', ['barbershop' => $otherShop, 'view' => 'personal']);
+
+        $this->actingAs($user)->get($personalUrl)->assertOk();
+        $this->get(route('tenant.dashboard', $shop))->assertOk()->assertDontSee('Cambiar a Barbero');
+        $this->get(route('tenant.dashboard', ['barbershop' => $shop, 'view' => 'personal']))->assertForbidden();
+
+        $barber->update(['active' => false]);
+        $this->get($personalUrl)->assertForbidden();
+        $barber->update(['active' => true]);
+        $role->delete();
+        $this->get($personalUrl)->assertForbidden();
     }
 
     public function test_barber_cannot_request_business_view_or_use_an_unlinked_barber_profile(): void
@@ -254,6 +322,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
+            ->assertDontSee('Cambiar a')
             ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'personal'
                 && $dashboard['permissions']['create'] === false
                 && $dashboard['metrics']['total'] === 0

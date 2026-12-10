@@ -47,6 +47,8 @@ if (in_array('--seed', $argv ?? [], true)) {
         ['description' => null, 'price' => '45.00', 'duration_minutes' => 30, 'active' => true],
     );
     $owner = User::query()->where('email', 'weekly@example.test')->firstOrFail();
+    $owner->memberships()->where('barbershop_id', $barbershop->id)->firstOrFail()
+        ->additionalRoles()->firstOrCreate(['role' => Membership::ROLE_BARBER]);
     $ownerBarber = Barber::query()->firstOrCreate(
         ['barbershop_id' => $barbershop->id, 'user_id' => $owner->id],
         ['display_name' => 'Owner barber profile', 'active' => true],

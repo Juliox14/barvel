@@ -1,4 +1,4 @@
-<x-tenant-layout :barbershop="$barbershop" :role-label="$roleLabel" :can-manage-members="$canManageMembers">
+<x-tenant-layout :barbershop="$barbershop" :role-label="$roleLabel" :can-manage-members="$canManageMembers" :personal-dashboard="$dashboard['can_switch'] && $dashboard['mode'] === 'personal'">
     <div x-data="dashboardRefresh($el)" class="dashboard-root mx-auto max-w-[1600px] space-y-3">
         <p x-show="status && ! loading" x-cloak x-text="status" x-bind:class="status.startsWith('No se pudo actualizar.') ? 'text-red-300' : 'text-barvelio-muted'" role="status" aria-live="polite" class="text-sm"></p>
         <div x-show="loading" x-cloak role="status" aria-live="polite" class="rounded-lg border border-barvelio-border bg-barvelio-surface px-3 py-2.5 text-sm text-barvelio-muted">

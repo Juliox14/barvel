@@ -7,10 +7,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
             @if ($dashboard['can_switch'])
-                <nav class="flex rounded-lg border border-barvelio-border p-1" aria-label="Cambiar vista del dashboard">
-                    <a href="{{ route('tenant.dashboard', ['barbershop' => $barbershop, 'view' => 'business']) }}" aria-current="page" class="rounded-md bg-barvelio-gold/10 px-3 py-2 text-sm font-semibold text-barvelio-gold-soft">Mi negocio</a>
-                    <a href="{{ route('tenant.dashboard', ['barbershop' => $barbershop, 'view' => 'personal']) }}" class="rounded-md px-3 py-2 text-sm font-medium text-barvelio-muted hover:text-barvelio-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold">Mi jornada</a>
-                </nav>
+                <x-dashboard.switch-link :barbershop="$barbershop" view="personal">Cambiar a Barbero</x-dashboard.switch-link>
             @endif
             <x-dashboard.refresh-button />
             @if ($dashboard['permissions']['create'])

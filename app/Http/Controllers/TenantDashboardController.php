@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Barber;
 use App\Models\Barbershop;
+use App\Models\Membership;
 use App\Models\User;
 use App\Support\TenantDashboard;
 use App\Support\TenantDashboardData;
@@ -22,26 +22,28 @@ final class TenantDashboardController extends Controller
         ]);
         $membership = TenantDashboard::membershipFor($user, $barbershop);
         $canManageMembers = $user->is_platform_admin || $membership?->canManageTenant() === true;
-        $personalBarber = Barber::query()
-            ->where('barbershop_id', $barbershop->id)
-            ->where('user_id', $user->id)
-            ->where('active', true)
-            ->first();
+        $canWorkAsBarber = $membership?->canWorkAsBarber() === true;
+        $personalBarber = $canWorkAsBarber
+            ? $barbershop->barbers()->where('user_id', $user->id)->where('active', true)->first()
+            : null;
+        $canSwitch = $canManageMembers && $personalBarber !== null;
         $defaultMode = $canManageMembers ? 'business' : 'personal';
         $mode = $validated['view'] ?? $defaultMode;
 
         if ($mode === 'business') {
             abort_unless($canManageMembers, 403);
         } else {
-            abort_unless($canManageMembers || $membership?->canWorkAsBarber() === true, 403);
-            abort_unless(! $canManageMembers || $personalBarber !== null, 403);
+            abort_unless($canManageMembers ? $canSwitch : $canWorkAsBarber, 403);
         }
 
         return view('dashboards.tenant', [
             'barbershop' => $barbershop,
-            'roleLabel' => TenantDashboard::roleLabel($membership),
-            'canManageMembers' => $canManageMembers,
-            'dashboard' => $dashboardData->build($barbershop, $user, $membership, $personalBarber, $canManageMembers, $mode),
+            'roleLabel' => $mode === 'personal' ? 'Barbero' : ($membership?->role === Membership::ROLE_BARBER
+                ? 'Administrador'
+                : TenantDashboard::roleLabel($membership)),
+            'managementRoleLabel' => $membership?->role === Membership::ROLE_OWNER ? 'Propietario' : 'Administrador',
+            'canManageMembers' => $mode === 'business',
+            'dashboard' => $dashboardData->build($barbershop, $user, $membership, $personalBarber, $canSwitch, $mode),
         ]);
     }
 }

@@ -1,6 +1,7 @@
 <x-tenant-layout :barbershop="$barbershop" :role-label="$roleLabel" active-page="appointments" :can-manage-members="$canManageMembers">
     @php
-        $agendaSortHref = static function (string $column) use ($barbershop, $date, $agenda, $sortState): string {
+        $agendaRoute = $personalSpace ? 'tenant.personal.appointments.index' : 'tenant.appointments.index';
+        $agendaSortHref = static function (string $column) use ($agendaRoute, $barbershop, $date, $agenda, $sortState): string {
             $direction = $sortState['sort'] === $column && $sortState['direction'] === 'asc' ? 'desc' : 'asc';
             $parameters = array_filter([
                 'barbershop' => $barbershop,
@@ -13,10 +14,10 @@
                 'direction' => $direction,
             ], static fn ($value): bool => $value !== null && $value !== '');
 
-            return route('tenant.appointments.index', $parameters, false);
+            return route($agendaRoute, $parameters, false);
         };
     @endphp
-    <div class="agenda" x-bind:data-view="view" x-data="operationalAgenda(@js($agenda), @js(route('tenant.appointments.index', $barbershop)))" x-bind:style="{ '--agenda-minute': pixelOffset(1) + 'px' }" x-on:keydown.escape.window="dragging = null; if (filtersOpen) closeFilters(); if (weekChooser) closeWeekChooser()">
+    <div class="agenda" x-bind:data-view="view" x-data="operationalAgenda(@js($agenda), @js(route($agendaRoute, $barbershop)))" x-bind:style="{ '--agenda-minute': pixelOffset(1) + 'px' }" x-on:keydown.escape.window="dragging = null; if (filtersOpen) closeFilters(); if (weekChooser) closeWeekChooser()">
         <header class="agenda-header">
             <div class="agenda-heading">
                 <h1 class="text-2xl font-semibold tracking-tight text-barvelio-ivory" x-text="title">Agenda</h1>
@@ -296,7 +297,7 @@
 
         @if ($canCreateAppointments)
             <x-form-slide-over id="create-appointment" title="Crear cita" description="El horario se valida según el servicio y la disponibilidad real del barbero." :open="request('create') === 'appointment' || old('form_context') === 'create-appointment'">
-                <x-appointment-create-form :barbershop="$barbershop" :date="$date" :can-manage-appointments="$canManageAppointments" :barbers="$barbers" :services="$services" :customers="$customers" :selected-barber-id="$barber?->id" :agenda="true" />
+                <x-appointment-create-form :barbershop="$barbershop" :date="$date" :can-manage-appointments="$canManageAppointments" :barbers="$barbers" :services="$services" :customers="$customers" :selected-barber-id="$barber?->id" :agenda="true" :store-url="$personalRoutes['store'] ?? null" />
                 <x-slot:footer>
                     <button type="button" class="agenda-control" x-on:click="hidePanel()">Volver</button>
                     <button type="submit" form="appointment-create" class="agenda-control agenda-primary" x-bind:disabled="saving" x-text="saving ? 'Guardando…' : 'Crear cita'">Crear cita</button>

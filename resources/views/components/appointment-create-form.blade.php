@@ -1,10 +1,10 @@
-@props(['barbershop', 'date', 'canManageAppointments', 'barbers', 'services', 'customers', 'selectedBarberId' => null, 'agenda' => false])
+@props(['barbershop', 'date', 'canManageAppointments', 'barbers', 'services', 'customers', 'selectedBarberId' => null, 'agenda' => false, 'action' => null])
 
 @php
     $selectedCustomerId = old('form_context') === 'create-appointment' ? (string) old('customer_id', '') : '';
 @endphp
 
-<form id="appointment-create" x-data="{ customerId: @js($selectedCustomerId), barberId: @js(old('form_context') === 'create-appointment' ? old('barber_id', $selectedBarberId) : $selectedBarberId), serviceId: @js(old('form_context') === 'create-appointment' ? old('service_id', '') : ''), startsAt: @js(old('form_context') === 'create-appointment' ? old('starts_at', $date.'T09:00') : $date.'T09:00') }" @if ($agenda) x-on:agenda-create-prefill.window="barberId = String($event.detail.barberId || ''); serviceId = ''; startsAt = $event.detail.startsAt" @endif method="POST" action="{{ route('tenant.appointments.store', $barbershop) }}" class="space-y-5">
+<form id="appointment-create" x-data="{ customerId: @js($selectedCustomerId), barberId: @js(old('form_context') === 'create-appointment' ? old('barber_id', $selectedBarberId) : $selectedBarberId), serviceId: @js(old('form_context') === 'create-appointment' ? old('service_id', '') : ''), startsAt: @js(old('form_context') === 'create-appointment' ? old('starts_at', $date.'T09:00') : $date.'T09:00') }" @if ($agenda) x-on:agenda-create-prefill.window="barberId = String($event.detail.barberId || ''); serviceId = ''; startsAt = $event.detail.startsAt" @endif method="POST" action="{{ $action ?? route('tenant.appointments.store', $barbershop) }}" class="space-y-5">
     @csrf
     <input type="hidden" name="form_context" value="create-appointment">
     @if ($canManageAppointments)

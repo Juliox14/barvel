@@ -36,7 +36,7 @@ class TenantBarberPersonalSpaceTest extends TestCase
         $ownAppointment = $this->appointment($barbershop, $barber, $service, $customer);
         $otherAppointment = $this->appointment($barbershop, $otherBarber, $otherService, $otherCustomer);
 
-        $this->actingAs($ownerBarber)
+        $response = $this->actingAs($ownerBarber)
             ->get(route('tenant.personal.appointments.index', ['barbershop' => $barbershop, 'date' => '2026-10-05', 'view' => 'week', 'role' => 'admin', 'barber_id' => $otherBarber->id], false))
             ->assertOk()
             ->assertViewHas('personalSpace', true)
@@ -48,6 +48,8 @@ class TenantBarberPersonalSpaceTest extends TestCase
                 && $agenda['barbers'][0]['id'] === $barber->id
                 && $agenda['appointments'][0]['urls']['cancel'] === route('tenant.personal.appointments.cancel', [$barbershop, $ownAppointment], false));
 
+        $this->assertTrue(str_contains($response->getContent(), 'action="'.route('tenant.personal.appointments.store', $barbershop, false).'"'), 'The create form must submit to the personal agenda.');
+        $this->assertFalse(str_contains($response->getContent(), 'name="barber_id"'), 'The personal agenda must not render a barber input.');
         $this->assertDatabaseHas('appointments', ['id' => $otherAppointment->id, 'barber_id' => $otherBarber->id]);
     }
 
@@ -184,13 +186,15 @@ class TenantBarberPersonalSpaceTest extends TestCase
             'ends_at' => '17:00',
         ]);
 
-        $this->actingAs($ownerBarber)
+        $response = $this->actingAs($ownerBarber)
             ->get(route('tenant.personal.availability.index', ['barbershop' => $barbershop, 'barber_id' => $otherBarber->id, 'role' => 'admin'], false))
             ->assertOk()
             ->assertViewHas('personalSpace', true)
             ->assertViewHas('canManageMembers', false)
             ->assertViewHas('barbers', fn ($barbers): bool => $barbers->modelKeys() === [$barber->id])
             ->assertViewHas('weekly', fn (array $weekly): bool => count($weekly['barbers']) === 1 && $weekly['barbers'][0]['id'] === $barber->id);
+        $this->assertTrue(str_contains(str_replace('\\/', '/', $response->getContent()), route('tenant.personal.availability.partial', $barbershop, false)), 'The editor must post partial saves to personal availability.');
+        $this->assertFalse(str_contains($response->getContent(), 'Copiar horario de otro barbero'), 'A personal editor must not expose team copy actions.');
 
         $this->actingAs($ownerBarber)
             ->post(route('tenant.personal.availability.store', $barbershop, false), [
@@ -334,6 +338,26 @@ class TenantBarberPersonalSpaceTest extends TestCase
             'ends_at' => '18:00',
             'active' => true,
         ]);
+    }
+
+    public function test_professional_profile_form_uses_the_actors_profile_even_for_a_manager(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        [$manager, $barber] = $this->barberMember($barbershop, Membership::ROLE_ADMIN);
+        [, $otherBarber] = $this->barberMember($barbershop);
+        $otherBarber->update(['display_name' => 'Profesional de otra persona']);
+        $url = route('tenant.personal.profile.edit', ['barbershop' => $barbershop, 'barber_id' => $otherBarber->id]);
+
+        $this->actingAs($manager)->get($url)
+            ->assertOk()
+            ->assertSee('Mi perfil profesional')
+            ->assertSee($barber->display_name)
+            ->assertSee('action="'.route('tenant.personal.profile.update', $barbershop).'"', false)
+            ->assertDontSee('Profesional de otra persona')
+            ->assertDontSee('name="barber_id"', false);
+
+        $barber->update(['active' => false]);
+        $this->actingAs($manager)->get($url)->assertForbidden();
     }
 
     public function test_personal_profile_update_changes_only_display_name_and_rejects_privileged_fields(): void

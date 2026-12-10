@@ -68,6 +68,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         Route::put('/branding', [TenantBrandingController::class, 'update'])->name('tenant.branding.update');
         Route::post('/branding/location-preview', [TenantBrandingController::class, 'locationPreview'])->name('tenant.branding.location-preview');
         Route::get('/customers', [TenantCustomerController::class, 'index'])->name('tenant.customers.index');
+        Route::get('/my/customers', [TenantCustomerController::class, 'personalIndex'])->name('tenant.personal.customers.index');
         Route::post('/push-subscriptions', [PushSubscriptionController::class, 'store'])->name('tenant.push-subscriptions.store');
         Route::delete('/push-subscriptions/{subscription}', [PushSubscriptionController::class, 'destroy'])->name('tenant.push-subscriptions.destroy');
         Route::middleware(EnsureModuleAvailable::class.':members')->group(function (): void {
@@ -81,6 +82,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             Route::post('/barbers', [TenantBarberController::class, 'store'])->name('tenant.barbers.store');
             Route::post('/barbers/invitations', [TenantBarberController::class, 'invite'])->name('tenant.barbers.invitations.store');
             Route::put('/barbers/{barber}', [TenantBarberController::class, 'update'])->name('tenant.barbers.update');
+            Route::get('/my/profile', [TenantBarberProfileController::class, 'edit'])->name('tenant.personal.profile.edit');
             Route::put('/my/profile', [TenantBarberProfileController::class, 'update'])->name('tenant.personal.profile.update');
             Route::get('/barber-services/me', [TenantBarberServiceController::class, 'selfEdit'])->name('tenant.barber-services.self.edit');
             Route::put('/barber-services/me', [TenantBarberServiceController::class, 'selfUpdate'])->name('tenant.barber-services.self.update');

@@ -36,6 +36,7 @@ class ModuleContainmentMatrixTest extends TestCase
                 'barbers.store' => 'POST',
                 'barbers.invitations.store' => 'POST',
                 'barbers.update' => 'PUT',
+                'personal.profile.edit' => 'GET',
                 'personal.profile.update' => 'PUT',
                 'barber-services.self.edit' => 'GET',
                 'barber-services.self.update' => 'PUT',
@@ -174,7 +175,7 @@ class ModuleContainmentMatrixTest extends TestCase
         sort($expected);
         sort($actual);
 
-        $this->assertCount(75, $actual);
+        $this->assertCount(77, $actual);
         $this->assertSame($expected, $actual);
     }
 

@@ -76,9 +76,8 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', function (array $dashboard) use ($ownAppointment): bool {
+            ->assertViewHas('personalDashboard', function (array $dashboard) use ($ownAppointment): bool {
                 return $dashboard['mode'] === 'personal'
-                    && $dashboard['can_switch'] === false
                     && $dashboard['date'] === '2026-10-05'
                     && $dashboard['now_label'] === '08:00'
                     && $dashboard['next_label'] === 'Próxima cita'
@@ -114,7 +113,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($owner)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', function (array $dashboard) use ($staleAppointment): bool {
+            ->assertViewHas('businessDashboard', function (array $dashboard) use ($staleAppointment): bool {
                 $attention = $dashboard['attention'][0] ?? [];
 
                 return $dashboard['metrics']['total'] === 1
@@ -164,7 +163,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($owner)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['classification'] === [
+            ->assertViewHas('businessDashboard', fn (array $dashboard): bool => $dashboard['classification'] === [
                 'upcoming' => 1,
                 'current' => 1,
                 'stale' => 1,
@@ -188,9 +187,9 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['schedule']['next_working_date'] === '2026-10-06'
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['schedule']['next_working_date'] === '2026-10-06'
                 && str_contains($dashboard['schedule']['next_working_url'], 'date=2026-10-06')
-                && $dashboard['tomorrow_url'] === route('tenant.appointments.index', [
+                && $dashboard['tomorrow_url'] === route('tenant.personal.appointments.index', [
                     'barbershop' => $shop,
                     'date' => '2026-10-06',
                 ]));
@@ -201,7 +200,8 @@ class RoleDashboardTest extends TestCase
         $this->travelTo('2026-10-05 08:00:00 America/Mexico_City');
         $shop = Barbershop::factory()->create(['timezone' => 'America/Mexico_City']);
         $user = User::factory()->create();
-        Membership::factory()->for($user)->for($shop)->create(['role' => Membership::ROLE_ADMIN]);
+        $membership = Membership::factory()->for($user)->for($shop)->create(['role' => Membership::ROLE_ADMIN]);
+        $membership->additionalRoles()->create(['role' => Membership::ROLE_BARBER]);
         $barber = Barber::factory()->for($shop)->for($user)->create(['active' => true]);
         $otherBarber = Barber::factory()->for($shop)->create(['active' => true]);
         BusinessHour::factory()->for($shop)->create([
@@ -222,12 +222,12 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', ['barbershop' => $shop, 'view' => 'personal'], false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'personal'
-                && $dashboard['can_switch'] === true
+            ->assertViewHas('businessDashboard', fn (?array $dashboard): bool => $dashboard['mode'] === 'business')
+            ->assertViewHas('personalDashboard', fn (?array $dashboard): bool => $dashboard['mode'] === 'personal'
                 && count($dashboard['appointments']) === 1
                 && $dashboard['appointments'][0]['id'] === $ownAppointment->id
-                && str_contains($dashboard['appointments'][0]['url'], 'barber_id='.$barber->id)
-                && str_contains(collect($dashboard['links'])->firstWhere('label', 'Agenda')['url'], 'barber_id='.$barber->id)
+                && ! str_contains($dashboard['appointments'][0]['url'], 'barber_id=')
+                && ! str_contains(collect($dashboard['links'])->firstWhere('label', 'Agenda')['url'], 'barber_id=')
                 && collect($dashboard['links'])->contains('label', 'Google Calendar')
                 && collect($dashboard['links'])->contains('label', 'Mis servicios'));
 
@@ -235,10 +235,10 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', ['barbershop' => $shop, 'view' => 'business'], false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'business'
-                && $dashboard['can_switch'] === true
+            ->assertViewHas('businessDashboard', fn (?array $dashboard): bool => $dashboard['mode'] === 'business'
                 && $dashboard['metrics']['working_barbers'] === 2
-                && $dashboard['schedule']['state'] === 'outside_hours');
+                && $dashboard['schedule']['state'] === 'outside_hours')
+            ->assertViewHas('personalDashboard', fn (?array $dashboard): bool => $dashboard['mode'] === 'personal');
     }
 
     public function test_barber_cannot_request_business_view_or_use_an_unlinked_barber_profile(): void
@@ -250,11 +250,9 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)
             ->get(route('tenant.dashboard', ['barbershop' => $shop, 'view' => 'business'], false))
-            ->assertForbidden();
-
-        $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'personal'
+            ->assertViewHas('businessDashboard', null)
+            ->assertViewHas('personalDashboard', fn (?array $dashboard): bool => $dashboard['mode'] === 'personal'
                 && $dashboard['permissions']['create'] === false
                 && $dashboard['metrics']['total'] === 0
                 && $dashboard['appointments'] === []);
@@ -272,7 +270,7 @@ class RoleDashboardTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_dashboard_rejects_unknown_view_values(): void
+    public function test_dashboard_ignores_legacy_view_values_without_granting_access(): void
     {
         $shop = Barbershop::factory()->create();
         $user = User::factory()->create();
@@ -280,7 +278,8 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)
             ->get(route('tenant.dashboard', ['barbershop' => $shop, 'view' => 'platform'], false))
-            ->assertSessionHasErrors('view');
+            ->assertOk()
+            ->assertViewHas('businessDashboard', fn (?array $dashboard): bool => $dashboard['mode'] === 'business');
     }
 
     public function test_personal_hero_context_describes_the_next_appointment_before_the_day_starts(): void
@@ -292,7 +291,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['next']['id'] === $appointment->id
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['next']['id'] === $appointment->id
                 && $dashboard['next_label'] === 'Próxima cita'
                 && $dashboard['next_empty_title'] === null
                 && $dashboard['next_context'] === 'Comienza en 120 minutos.');
@@ -307,7 +306,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['next']['id'] === $appointment->id
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['next']['id'] === $appointment->id
                 && $dashboard['next_label'] === 'Cita en horario'
                 && $dashboard['next_context'] === 'La cita está dentro de su horario programado.');
     }
@@ -322,7 +321,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['next'] === null
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['next'] === null
                 && $dashboard['next_empty_title'] === 'Disponibilidad restante'
                 && $dashboard['next_context'] === 'Siguiente intervalo libre: 12:00–17:00.'
                 && $dashboard['schedule']['next_gap'] === '12:00–17:00');
@@ -334,7 +333,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['next'] === null
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['next'] === null
                 && $dashboard['next_empty_title'] === 'Disponibilidad restante'
                 && $dashboard['next_context'] === 'Siguiente intervalo libre: 10:00–17:00.');
     }
@@ -352,7 +351,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['next'] === null
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['next'] === null
                 && $dashboard['next_empty_title'] === 'Día libre'
                 && $dashboard['next_context'] === 'Tu próxima jornada es martes 6 de octubre.'
                 && $dashboard['schedule']['next_working_day'] === 'martes 6 de octubre');
@@ -373,7 +372,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['next'] === null
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['next'] === null
                 && $dashboard['next_empty_title'] === 'Jornada finalizada'
                 && $dashboard['next_context'] === 'Hoy completaste 1 cita.');
     }
@@ -384,7 +383,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($user)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['next'] === null
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['next'] === null
                 && $dashboard['next_empty_title'] === 'Horario sin configurar'
                 && $dashboard['next_context'] === 'No hay un horario de trabajo configurado para hoy.');
     }
@@ -453,7 +452,7 @@ class RoleDashboardTest extends TestCase
 
         $this->actingAs($owner)->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['metrics']['available_minutes'] === 240
+            ->assertViewHas('businessDashboard', fn (array $dashboard): bool => $dashboard['metrics']['available_minutes'] === 240
                 && $dashboard['metrics']['occupancy'] === 50.0
                 && $dashboard['metrics']['remaining'] === 1
                 && $dashboard['metrics']['working_barbers'] === 1

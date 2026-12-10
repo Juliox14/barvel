@@ -38,7 +38,8 @@ class TenantMultiroleAccessTest extends TestCase
         $this->get(route('tenant.reports.summary', $shop, false))->assertOk();
         $this->get(route('tenant.dashboard', $shop, false))
             ->assertOk()
-            ->assertViewHas('dashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'business');
+            ->assertViewHas('businessDashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'business')
+            ->assertViewHas('personalDashboard', fn (array $dashboard): bool => $dashboard['mode'] === 'personal');
         $this->get(route('tenant.appointments.index', $shop, false))
             ->assertOk()
             ->assertViewHas('canManageAppointments', true)

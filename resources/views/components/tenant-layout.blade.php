@@ -41,21 +41,17 @@
                     </button>
                 </div>
 
-                <nav class="mt-10 space-y-1" aria-label="Navegación de barbería">
-                    @if ($canManageMembers)
-                        <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-barvelio-subtle">Operación</p>
-                    @else
-                        <p class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-barvelio-subtle">Mi trabajo</p>
-                    @endif
+                <nav class="mt-6 min-h-0 space-y-1 overflow-y-auto pb-2" aria-label="Navegación de barbería">
                     <x-ui.nav-link :href="route('tenant.dashboard', $barbershop)" :active="$activePage === 'dashboard'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
                         <x-ui.icon name="home" class="h-5 w-5" />
                         Inicio
                     </x-ui.nav-link>
 
-                    @if ($canManageMembers)
-                        <x-ui.nav-link :href="route('tenant.appointments.index', $barbershop)" :active="$activePage === 'appointments'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
+                    @if ($canNavigateAdministration)
+                        <p class="px-3 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-barvelio-subtle">Administración</p>
+                        <x-ui.nav-link :href="route('tenant.appointments.index', $barbershop)" :active="request()->routeIs('tenant.appointments.index')" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
                             <x-ui.icon name="calendar" class="h-5 w-5" />
-                            Agenda
+                            Agenda general
                         </x-ui.nav-link>
                         @if ($canViewCustomers)
                             <x-ui.nav-link :href="route('tenant.customers.index', $barbershop)" :active="$activePage === 'customers'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
@@ -69,10 +65,9 @@
                         </x-ui.nav-link>
                         <x-ui.nav-link :href="route('tenant.barber-availability.index', $barbershop)" :active="$activePage === 'barber-availability'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
                             <x-ui.icon name="availability" class="h-5 w-5" />
-                            Disponibilidad
+                            Disponibilidad del equipo
                         </x-ui.nav-link>
 
-                        <p class="px-3 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-barvelio-subtle">Negocio</p>
                         <x-ui.nav-link :href="route('tenant.services.index', $barbershop)" :active="$activePage === 'services'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
                             <x-ui.icon name="services" class="h-5 w-5" />
                             Servicios
@@ -87,6 +82,10 @@
                                 Marca
                             </x-ui.nav-link>
                         @endif
+                        <x-ui.nav-link :href="route('tenant.settings.edit', $barbershop)" :active="request()->routeIs('tenant.settings.edit')">
+                            <x-ui.icon name="status" class="h-5 w-5" />
+                            Configuración del negocio
+                        </x-ui.nav-link>
                         <details data-report-navigation="desktop mobile" class="group mt-6 border-t border-barvelio-border pt-5" @if ($activePage === 'reports') open @endif>
                             <summary title="Reportes" class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-barvelio-muted transition-colors duration-150 hover:bg-barvelio-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold active:scale-[0.99] motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
                                 <span class="inline-flex items-center gap-3">
@@ -110,36 +109,48 @@
                                 @endforeach
                             </div>
                         </details>
-                    @else
-                        <x-ui.nav-link :href="route('tenant.appointments.index', $barbershop)" :active="$activePage === 'appointments'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
+                    @endif
+
+                    @if ($canConnectGoogleCalendar)
+                        <p class="px-3 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-barvelio-subtle">Mi espacio de barbero</p>
+                        <x-ui.nav-link :href="route('tenant.personal.appointments.index', $barbershop)" :active="request()->routeIs('tenant.personal.appointments.index')">
                             <x-ui.icon name="calendar" class="h-5 w-5" />
-                            Mi agenda
+                            Mis citas
                         </x-ui.nav-link>
                         @if ($canViewCustomers)
-                            <x-ui.nav-link :href="route('tenant.customers.index', $barbershop)" :active="$activePage === 'customers'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
+                            <x-ui.nav-link :href="route('tenant.personal.customers.index', $barbershop)" :active="request()->routeIs('tenant.personal.customers.index') || (! $canNavigateAdministration && request()->routeIs('tenant.customers.index'))">
                                 <x-ui.icon name="clients" class="h-5 w-5" />
                                 Mis clientes
                             </x-ui.nav-link>
                         @endif
-                        <x-ui.nav-link :href="route('tenant.barber-services.self.edit', $barbershop)" :active="$activePage === 'barber-services'" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
+                        <x-ui.nav-link :href="route('tenant.barber-services.self.edit', $barbershop)" :active="request()->routeIs('tenant.barber-services.self.edit')">
                             <x-ui.icon name="services" class="h-5 w-5" />
                             Mis servicios
                         </x-ui.nav-link>
-                        <x-ui.nav-link :href="route('profile.edit')" class="transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none">
-                            <x-ui.icon name="profile" class="h-5 w-5" />
-                            Mi perfil
+                        <x-ui.nav-link :href="route('tenant.personal.availability.index', $barbershop)" :active="request()->routeIs('tenant.personal.availability.index')">
+                            <x-ui.icon name="availability" class="h-5 w-5" />
+                            Mi disponibilidad
                         </x-ui.nav-link>
-                    @endif
-                </nav>
-
-                @if ($showGoogleCalendarConnectionButton)
-                    <nav class="mt-auto mb-4" aria-label="Integraciones de barbería">
+                        <x-ui.nav-link :href="route('tenant.personal.profile.edit', $barbershop)" :active="request()->routeIs('tenant.personal.profile.edit')">
+                            <x-ui.icon name="profile" class="h-5 w-5" />
+                            Mi perfil profesional
+                        </x-ui.nav-link>
                         <button type="button" x-on:click="$dispatch('open-modal', 'google-calendar-connection')" aria-haspopup="dialog" aria-controls="google-calendar-connection-dialog" class="flex min-h-14 w-full items-center justify-center gap-2 rounded-lg border border-barvelio-border bg-barvelio-surface px-3 py-2 text-center text-xs font-semibold leading-4 text-barvelio-ivory transition-colors duration-150 hover:border-barvelio-subtle hover:bg-barvelio-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold active:scale-[0.99] motion-reduce:transition-none" :class="sidebarCollapsed ? 'lg:justify-center lg:px-2' : ''" title="{{ $googleCalendarButtonLabel }}">
                             <img src="{{ asset('images/icons/google-calendar.png') }}" alt="" class="h-12 w-12 shrink-0" aria-hidden="true">
                             <span :class="sidebarCollapsed ? 'lg:sr-only' : ''">{{ $googleCalendarButtonLabel }}</span>
                         </button>
-                    </nav>
-                @endif
+                    @endif
+
+                    <p class="px-3 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-barvelio-subtle">Cuenta</p>
+                    <x-ui.nav-link :href="route('profile.edit')" :active="request()->routeIs('profile.edit')">
+                        <x-ui.icon name="profile" class="h-5 w-5" />
+                        Mi cuenta
+                    </x-ui.nav-link>
+                    <x-ui.nav-link :href="route('two-factor.settings')" :active="request()->routeIs('two-factor.settings')">
+                        <x-ui.icon name="status" class="h-5 w-5" />
+                        Seguridad
+                    </x-ui.nav-link>
+                </nav>
 
                 <x-ui.surface as="div" class="{{ $showGoogleCalendarConnectionButton ? '' : 'mt-auto' }} p-4">
                     <p class="text-sm font-semibold text-barvelio-ivory">{{ $barbershop->name }}</p>
@@ -165,7 +176,7 @@
                             <p class="text-xs text-barvelio-muted">{{ $roleLabel }}</p>
                         </div>
                         <div class="bh-user-avatar" aria-hidden="true">{{ str(Auth::user()->name)->substr(0, 1)->upper() }}</div>
-                        <x-account-settings-menu :tenant-settings-url="$canManageMembers && $activePage !== 'account-security' ? route('tenant.settings.edit', $barbershop) : null" />
+                        <x-account-settings-menu />
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit" class="rounded-md p-2 text-barvelio-subtle transition-colors duration-150 hover:bg-barvelio-surface-muted hover:text-barvelio-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-barvelio-gold active:scale-95 motion-reduce:transition-none" aria-label="Cerrar sesión">

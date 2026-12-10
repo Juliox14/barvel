@@ -29,18 +29,19 @@ class DashboardPresentationTest extends TestCase
             ->assertDontSee('No hay registros de pago disponibles');
 
         $sidebar = $this->tenantSidebar($response->getContent());
-        $this->assertSame(['Operación', 'Negocio'], $sidebar['groups']);
+        $this->assertSame(['Administración', 'Cuenta'], $sidebar['groups']);
         foreach ([
             'Inicio' => route('tenant.dashboard', $barbershop, false),
-            'Agenda' => route('tenant.appointments.index', $barbershop, false),
+            'Agenda general' => route('tenant.appointments.index', $barbershop, false),
             'Clientes' => route('tenant.customers.index', $barbershop, false),
             'Equipo' => route('tenant.members.index', $barbershop, false),
-            'Disponibilidad' => route('tenant.barber-availability.index', $barbershop, false),
+            'Disponibilidad del equipo' => route('tenant.barber-availability.index', $barbershop, false),
         ] as $label => $path) {
             $this->assertStringEndsWith($path, $sidebar['links'][$label] ?? '');
         }
         $this->assertArrayHasKey('Servicios', $sidebar['links']);
         $this->assertArrayHasKey('Horarios', $sidebar['links']);
+        $this->assertArrayHasKey('Configuración del negocio', $sidebar['links']);
     }
 
     public function test_barber_receives_personal_composition_without_business_administration_sections(): void
@@ -61,21 +62,20 @@ class DashboardPresentationTest extends TestCase
             ->assertDontSee('Ingresos');
 
         $sidebar = $this->tenantSidebar($response->getContent());
-        $this->assertSame(['Mi trabajo'], $sidebar['groups']);
+        $this->assertSame(['Mi espacio de barbero', 'Cuenta'], $sidebar['groups']);
         foreach ([
             'Inicio' => route('tenant.dashboard', $barbershop, false),
-            'Mi agenda' => route('tenant.appointments.index', $barbershop, false),
-            'Mis clientes' => route('tenant.customers.index', $barbershop, false),
+            'Mis citas' => route('tenant.personal.appointments.index', $barbershop, false),
+            'Mis clientes' => route('tenant.personal.customers.index', $barbershop, false),
             'Mis servicios' => route('tenant.barber-services.self.edit', $barbershop, false),
-            'Mi perfil' => route('profile.edit', [], false),
+            'Mi perfil profesional' => route('tenant.personal.profile.edit', $barbershop, false),
         ] as $label => $path) {
             $this->assertStringEndsWith($path, $sidebar['links'][$label] ?? '');
         }
-        foreach (['Clientes', 'Equipo', 'Disponibilidad', 'Horarios', 'Servicios'] as $administrativeLink) {
+        foreach (['Clientes', 'Equipo', 'Disponibilidad del equipo', 'Horarios', 'Servicios', 'Agenda general', 'Configuración del negocio'] as $administrativeLink) {
             $this->assertArrayNotHasKey($administrativeLink, $sidebar['links']);
         }
-        $this->assertArrayNotHasKey('Operación', $sidebar['links']);
-        $this->assertArrayNotHasKey('Negocio', $sidebar['links']);
+        $this->assertArrayNotHasKey('Administración', $sidebar['links']);
     }
 
     public function test_connected_google_calendar_is_presented_as_a_management_state(): void
@@ -98,7 +98,7 @@ class DashboardPresentationTest extends TestCase
 
         $document = new \DOMDocument;
         @$document->loadHTML('<meta charset="UTF-8">'.$response->getContent());
-        $buttons = (new \DOMXPath($document))->query('//nav[@aria-label="Integraciones de barbería"]//button');
+        $buttons = (new \DOMXPath($document))->query('//nav[@aria-label="Navegación de barbería"]//button[@title="Google Calendar conectado"]');
         $this->assertSame('Google Calendar conectado', trim($buttons->item(0)?->textContent ?? ''));
     }
 

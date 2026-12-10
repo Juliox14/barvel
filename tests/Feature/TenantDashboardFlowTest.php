@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Barber;
 use App\Models\Barbershop;
 use App\Models\Membership;
 use App\Models\User;
@@ -119,6 +120,26 @@ class TenantDashboardFlowTest extends TestCase
                 ->assertOk()
                 ->assertSee($heading)
                 ->assertDontSee($hiddenHeading);
+        }
+    }
+
+    public function test_both_multirole_combinations_receive_the_same_unified_dashboard(): void
+    {
+        foreach ([Membership::ROLE_OWNER => Membership::ROLE_BARBER, Membership::ROLE_BARBER => Membership::ROLE_ADMIN] as $primary => $additional) {
+            $barbershop = Barbershop::factory()->create();
+            $user = User::factory()->create();
+            $membership = Membership::factory()->for($user)->for($barbershop)->create(['role' => $primary]);
+            $membership->additionalRoles()->create(['role' => $additional]);
+            Barber::factory()->for($user)->for($barbershop)->create();
+
+            $this->actingAs($user)
+                ->get(route('tenant.dashboard', ['barbershop' => $barbershop, 'view' => 'personal']))
+                ->assertOk()
+                ->assertSee('Citas del negocio')
+                ->assertSee('Mi jornada')
+                ->assertSee('Mi espacio de barbero')
+                ->assertSee(route('tenant.personal.appointments.index', $barbershop), false)
+                ->assertDontSee('Cambiar vista del dashboard');
         }
     }
 

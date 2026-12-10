@@ -55,7 +55,7 @@ class AppServiceProvider extends ServiceProvider
             $canViewCustomers = $barbershop instanceof Barbershop
                 && $user instanceof User
                 && ($user->is_platform_admin || $membership !== null);
-            $barber = $barbershop instanceof Barbershop && $user instanceof User
+            $barber = $barbershop instanceof Barbershop && $user instanceof User && $membership?->canWorkAsBarber() === true
                 ? Barber::query()
                     ->with('googleCalendarConnection')
                     ->where('barbershop_id', $barbershop->getKey())
@@ -64,6 +64,7 @@ class AppServiceProvider extends ServiceProvider
                     ->first()
                 : null;
 
+            $view->with('canNavigateAdministration', $user?->is_platform_admin || $membership?->canManageTenant() === true);
             $view->with('canManageBranding', $membership?->role === Membership::ROLE_OWNER);
             $view->with('canViewCustomers', $canViewCustomers);
             $view->with('googleCalendarBarber', $barber);

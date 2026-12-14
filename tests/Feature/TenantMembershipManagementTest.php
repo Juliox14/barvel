@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Appointment;
+use App\Models\Barber;
 use App\Models\Barbershop;
 use App\Models\Membership;
 use App\Models\User;
@@ -36,7 +38,121 @@ class TenantMembershipManagementTest extends TestCase
             ->get(route('tenant.members.index', $barbershop, false))
             ->assertOk()
             ->assertSee('Equipo y accesos')
-            ->assertSee('Carlos Barbero');
+            ->assertSee('Carlos Barbero')
+            ->assertDontSee('name="additional_role"', false);
+    }
+
+    public function test_owner_can_add_barber_role_to_their_own_active_membership_from_team(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $owner = User::factory()->create();
+        $otherOwner = User::factory()->create();
+        $membership = Membership::factory()->for($owner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+        $otherMembership = Membership::factory()->for($otherOwner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+        $team = route('tenant.members.index', $barbershop, false);
+        $control = 'id="additional-role-'.$membership->id.'" name="additional_role"';
+
+        $this->actingAs($owner)->get($team)
+            ->assertOk()
+            ->assertSee('Rol adicional')
+            ->assertSee($control, false)
+            ->assertDontSee('id="additional-role-'.$otherMembership->id.'"', false);
+
+        $this->from($team)->put(route('tenant.members.update', [$barbershop, $membership], false), [
+            'role' => Membership::ROLE_OWNER,
+            'status' => Membership::STATUS_ACTIVE,
+            'additional_role' => Membership::ROLE_BARBER,
+        ])->assertRedirect($team)->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('memberships', [
+            'id' => $membership->id,
+            'role' => Membership::ROLE_OWNER,
+            'status' => Membership::STATUS_ACTIVE,
+        ]);
+        $this->assertDatabaseHas('membership_roles', ['membership_id' => $membership->id, 'role' => Membership::ROLE_BARBER]);
+        $this->assertDatabaseMissing('membership_roles', ['membership_id' => $otherMembership->id]);
+
+        $this->get($team)->assertOk()
+            ->assertSee($control, false)
+            ->assertSee('<option value="barber" selected', false);
+        $dashboard = route('tenant.dashboard', $barbershop, false);
+        $this->get($dashboard)->assertOk()->assertSee('Cambiar a Barbero');
+
+        $this->from($team)->put(route('tenant.members.update', [$barbershop, $membership], false), [
+            'role' => Membership::ROLE_OWNER,
+            'status' => Membership::STATUS_ACTIVE,
+            'additional_role' => '',
+        ])->assertRedirect($team)->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('membership_roles', ['membership_id' => $membership->id]);
+        $this->assertDatabaseHas('memberships', ['id' => $membership->id, 'role' => Membership::ROLE_OWNER, 'status' => Membership::STATUS_ACTIVE]);
+        $this->get($dashboard)->assertOk()->assertDontSee('Cambiar a Barbero');
+    }
+
+    public function test_owner_cannot_clear_additional_barber_role_while_the_barber_has_a_pending_appointment(): void
+    {
+        $this->travelTo('2026-10-05 12:00:00');
+        $barbershop = Barbershop::factory()->create(['timezone' => 'America/Mexico_City']);
+        $owner = User::factory()->create();
+        $membership = Membership::factory()->for($owner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+        $membership->additionalRoles()->create(['role' => Membership::ROLE_BARBER]);
+        $barber = Barber::factory()->for($barbershop)->for($owner)->create(['active' => true]);
+        $appointment = Appointment::factory()->for($barbershop)->for($barber)->create([
+            'starts_at' => '2026-10-05 15:00:00',
+            'ends_at' => '2026-10-05 15:30:00',
+            'status' => Appointment::STATUS_SCHEDULED,
+        ]);
+        $team = route('tenant.members.index', $barbershop, false);
+
+        $this->actingAs($owner)->from($team)->put(route('tenant.members.update', [$barbershop, $membership], false), [
+            'role' => Membership::ROLE_OWNER,
+            'status' => Membership::STATUS_ACTIVE,
+            'additional_role' => '',
+        ])->assertRedirect($team)->assertSessionHasErrors('appointments');
+
+        $this->assertDatabaseHas('membership_roles', ['membership_id' => $membership->id, 'role' => Membership::ROLE_BARBER]);
+        $this->assertDatabaseHas('barbers', ['id' => $barber->id, 'active' => true]);
+        $this->assertDatabaseHas('appointments', ['id' => $appointment->id, 'status' => Appointment::STATUS_SCHEDULED]);
+    }
+
+    public function test_owner_can_grant_and_remove_additional_administration_without_changing_barber_role(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $owner = User::factory()->create();
+        $barber = User::factory()->create();
+        Membership::factory()->for($owner)->for($barbershop)->create(['role' => Membership::ROLE_OWNER]);
+        $membership = Membership::factory()->for($barber)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
+        $team = route('tenant.members.index', $barbershop, false);
+        $update = route('tenant.members.update', [$barbershop, $membership], false);
+        $unchanged = ['role' => Membership::ROLE_BARBER, 'status' => Membership::STATUS_ACTIVE];
+
+        $this->actingAs($owner)->get($team)->assertOk()
+            ->assertSee('id="additional-role-'.$membership->id.'" name="additional_role"', false)
+            ->assertSee('Sin rol adicional');
+
+        $this->from($team)->put($update, $unchanged + ['additional_role' => Membership::ROLE_ADMIN])
+            ->assertRedirect($team)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('membership_roles', ['membership_id' => $membership->id, 'role' => Membership::ROLE_ADMIN]);
+
+        $this->from($team)->put($update, $unchanged + ['additional_role' => ''])
+            ->assertRedirect($team)->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('membership_roles', ['membership_id' => $membership->id]);
+        $this->assertDatabaseHas('memberships', ['id' => $membership->id] + $unchanged);
+    }
+
+    public function test_other_admin_cannot_use_the_slide_form_to_grant_additional_administration(): void
+    {
+        $barbershop = Barbershop::factory()->create();
+        $admin = User::factory()->create();
+        $barber = User::factory()->create();
+        Membership::factory()->for($admin)->for($barbershop)->create(['role' => Membership::ROLE_ADMIN]);
+        $membership = Membership::factory()->for($barber)->for($barbershop)->create(['role' => Membership::ROLE_BARBER]);
+        $unchanged = ['role' => Membership::ROLE_BARBER, 'status' => Membership::STATUS_ACTIVE];
+
+        $this->actingAs($admin)->put(route('tenant.members.update', [$barbershop, $membership], false), $unchanged + [
+            'additional_role' => Membership::ROLE_ADMIN,
+        ])->assertForbidden();
+        $this->assertDatabaseMissing('membership_roles', ['membership_id' => $membership->id]);
+        $this->assertDatabaseHas('memberships', ['id' => $membership->id] + $unchanged);
     }
 
     public function test_member_page_uses_slide_over_for_invitations_and_membership_edits(): void

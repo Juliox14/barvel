@@ -37,7 +37,7 @@ final class TenantMembershipController extends Controller
         ];
         $sortState = TableSort::state($request, $sortColumns, 'name');
         $membershipsQuery = $barbershop->memberships()->getQuery()
-            ->with('user')
+            ->with(['user', 'additionalRoles'])
             ->join('users', 'users.id', '=', 'memberships.user_id')
             ->select('memberships.*');
         if ($sortState['requested']) {
@@ -55,6 +55,7 @@ final class TenantMembershipController extends Controller
             'statusLabels' => $this->statusLabels(),
             'roleLabel' => TenantDashboard::roleLabel(TenantDashboard::membershipFor($user, $barbershop)),
             'canManageMembers' => true,
+            'canEditAdditionalRoles' => $this->isActiveOwner($user, $barbershop),
         ]);
     }
 
@@ -126,6 +127,7 @@ final class TenantMembershipController extends Controller
         $this->authorizeManagement($barbershop);
         $validated = $request->validate([
             'role' => ['required', Rule::in($this->roles())],
+            'additional_role' => ['sometimes', 'missing_with:additional_roles', 'nullable', 'string', Rule::in([Membership::ROLE_ADMIN, Membership::ROLE_BARBER])],
             'additional_roles' => ['sometimes', 'array'],
             'additional_roles.*' => ['string', Rule::in([Membership::ROLE_ADMIN, Membership::ROLE_BARBER])],
             'status' => ['required', Rule::in($this->statuses())],
@@ -140,7 +142,9 @@ final class TenantMembershipController extends Controller
             $membership->load('additionalRoles');
             $oldRoles = [$membership->role, ...$membership->additionalRoles->pluck('role')->all()];
             $oldStatus = $membership->status;
-            $additionalRoles = $validated['additional_roles'] ?? $membership->additionalRoles->pluck('role')->all();
+            $additionalRoles = array_key_exists('additional_role', $validated)
+                ? (array) $validated['additional_role']
+                : ($validated['additional_roles'] ?? $membership->additionalRoles->pluck('role')->all());
             $additionalRoles = Membership::normalizeAdditionalRoles($additionalRoles, $validated['role']);
             $this->assertLifecycleChangeAllowed($actor, $membership, $validated['role'], $validated['status'], $additionalRoles);
             $this->ensureLastActiveOwnerRemains($barbershop, $membership, $validated['role'], $validated['status']);

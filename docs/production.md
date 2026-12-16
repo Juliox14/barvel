@@ -48,10 +48,12 @@ Run these operations as an administrator during an approved maintenance window, 
 - After starting PostgreSQL but **before the first controller deployment**, create the least-privilege application role interactively as the bootstrap administrator. The current Compose template uses `PG_DATABASE=barvel`; never place either password in command arguments or logs:
 
   ```sh
-  docker compose --project-name barvel --env-file /opt/apps/barvel/config/compose.env \
-    -f /opt/apps/barvel/config/compose.production.yml up -d postgres
-  docker compose --project-name barvel --env-file /opt/apps/barvel/config/compose.env \
-    -f /opt/apps/barvel/config/compose.production.yml exec -it postgres \
+  # First install only: supply the two published digests of the first release.
+  BARVEL_RELEASE_APP_IMAGE='<app-repository@sha256:digest>' \
+  BARVEL_RELEASE_WEB_IMAGE='<web-repository@sha256:digest>' \
+    docker compose --project-name barvel --env-file /opt/apps/barvel/config/compose.env \
+      -f /opt/apps/barvel/config/compose.production.yml up -d --no-recreate --wait postgres
+  docker exec -it "$(docker ps -q --filter label=com.docker.compose.project=barvel --filter label=com.docker.compose.service=postgres)" \
     psql --username barvel_bootstrap --dbname barvel
   ```
 
@@ -131,6 +133,7 @@ References: [Caddy trusted proxies and strict parsing](https://caddyserver.com/d
 - On a successful `main` push, the workflow builds `app` and `web` targets from the exact `github.sha`, labels both with `org.opencontainers.image.revision`, publishes to GHCR, and hands full image digests to the production job. The deploy job has no package-write permission and uses the protected `production` Environment and pinned known-hosts secret.
 - Before allowing the first deploy job, complete and record the server-side backup readiness and restore drill. Keep the provider's missing configuration as a hard deployment stop.
 - Follow the deployment writer's manual readiness, first-release, smoke, maintenance, and rollback steps. **No zero-downtime guarantee is made**; the approved design includes a brief maintenance window. Retain the three most recent valid releases. Roll back only to a release whose schema remains compatible; rollback does not automatically reverse migrations.
+- For configuration-only changes, use [locked config reload](production-runtime.md#reload-configuration-without-changing-the-release); never store digests in `compose.env` or start existing app services with raw Compose.
 - Perform and document a smoke check after initial installation and every production change, then complete the isolated restore drill in the backup runbook before declaring production ready.
 - Never run tenant seeding, import/export, reset, or delete actions in CI or the deployment pipeline. The Los Muchachos selective tenant import and all tenant lifecycle operations remain manual and separately approved, as described in the lifecycle plan.
 

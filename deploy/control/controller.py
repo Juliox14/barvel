@@ -5,9 +5,11 @@ import json
 import os
 import re
 import socket
+import sys
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
@@ -146,19 +148,69 @@ class DeploymentController:
         self.current_path = self.state_dir / "current.json"
         self.releases_path = self.state_dir / "releases.json"
         self.lock_path = self.state_dir / OPERATION_LOCK_NAME
+        self.transition_path = self.state_dir / "release-transition.json"
 
     def handle(self, request: dict[str, str]) -> dict[str, Any]:
         action = request["action"]
         self._validate_state_directory()
         if action == "status":
             return {"current": self._current()}
+        with self._operation_lock():
+            if action == "deploy":
+                return self._deploy(request)
+            return self._rollback(request["commit"])
+
+    @contextmanager
+    def _operation_lock(self):
+        self._validate_state_directory()
         self.state_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
         self._validate_state_directory()
         with self.lock_path.open("a", encoding="utf-8") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            if action == "deploy":
-                return self._deploy(request)
-            return self._rollback(request["commit"])
+            yield
+
+    def reload_configuration(self) -> dict[str, Any]:
+        with self._operation_lock():
+            if self.transition_path.exists():
+                raise RuntimeError("release transition incomplete; inspect state before explicit release recovery")
+            current = self._current()
+            if current is None:
+                raise ValueError("no active release; deploy a release before reloading configuration")
+            app, web = current["app_image"], current["web_image"]
+            self._compose("config", "--quiet", app=app, web=web)
+            self._verify_images(current)
+            try:
+                self._quiesce(current)
+                self._replace_runtime(current)
+            except Exception as error:
+                maintenance = self._request_maintenance(current)
+                raise RuntimeError(
+                    f"configuration reload failed ({error}); {maintenance}; "
+                    "restore or correct the protected configuration under the operation lock, "
+                    "then release the lock and rerun reload"
+                ) from error
+            return {"message": "configuration reloaded without changing the release", "current": current}
+
+    def _quiesce(self, manifest: dict[str, str]) -> None:
+        app, web = manifest["app_image"], manifest["web_image"]
+        self._compose("stop", "scheduler", "worker", app=app, web=web)
+        self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "down", app=app, web=web)
+
+    def _replace_runtime(self, manifest: dict[str, str]) -> None:
+        app, web = manifest["app_image"], manifest["web_image"]
+        self._compose("up", "-d", "--no-deps", "--force-recreate", "app", "web", "worker", "scheduler", app=app, web=web)
+        self._wait_healthy("app", app, web)
+        self._wait_healthy("web", app, web)
+        self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "up", app=app, web=web)
+        self._smoke_test(manifest)
+
+    def _request_maintenance(self, manifest: dict[str, str]) -> str:
+        app, web = manifest["app_image"], manifest["web_image"]
+        try:
+            self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "down", app=app, web=web)
+        except Exception:
+            return "maintenance re-entry could not be confirmed"
+        return "maintenance remains active"
 
     def _validate_state_directory(self) -> None:
         if self.testing:
@@ -195,7 +247,7 @@ class DeploymentController:
         return reference
 
     def _environment(self, app_image: str, web_image: str, extra: dict[str, str] | None = None) -> dict[str, str]:
-        env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "DOCKER_CONFIG": str(DOCKER_CONFIG_DIR), "BARVEL_APP_IMAGE": app_image, "BARVEL_WEB_IMAGE": web_image}
+        env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "DOCKER_CONFIG": str(DOCKER_CONFIG_DIR), "BARVEL_RELEASE_APP_IMAGE": app_image, "BARVEL_RELEASE_WEB_IMAGE": web_image}
         if extra:
             env.update(extra)
         return env
@@ -231,7 +283,7 @@ class DeploymentController:
                 time.sleep(self.config["health_interval"])
         raise RuntimeError(f"service {service} did not become healthy within the configured checks")
 
-    def _backup(self, manifest: dict[str, str], reason: str) -> None:
+    def _backup(self, manifest: dict[str, str]) -> None:
         self._run([self.config["backup_hook"]], env=self._environment(manifest["app_image"], manifest["web_image"], {
             "BACKUP_REASON": "predeploy", "BARVEL_OPERATION_LOCK_HELD": "1",
         }), timeout=900)
@@ -239,37 +291,34 @@ class DeploymentController:
     def _deploy(self, request: dict[str, str]) -> dict[str, Any]:
         manifest = {"commit": request["commit"], "app_image": self._reference("app_image", request["app_image"]), "web_image": self._reference("web_image", request["web_image"])}
         current = self._current()
+        if self.transition_path.exists():
+            if current is not None:
+                raise RuntimeError("release transition incomplete; inspect state and use explicit rollback after schema compatibility review")
+            pending = json.loads(self.transition_path.read_text(encoding="utf-8"))
+            if pending != manifest:
+                raise ValueError("interrupted first deploy requires the same commit and image digests")
         if current and current["commit"] == manifest["commit"]:
             if current != manifest:
                 raise ValueError("same commit cannot be deployed with different image digests")
             return {"message": "requested release is already active", "current": current}
         self._verify_images(manifest)
-        self._compose("up", "-d", "--no-recreate", "postgres", app=manifest["app_image"], web=manifest["web_image"])
-        self._wait_healthy("postgres", manifest["app_image"], manifest["web_image"])
-        maintained = False
+        app, web = manifest["app_image"], manifest["web_image"]
+        self._compose("up", "-d", "--no-recreate", "postgres", app=app, web=web)
+        self._wait_healthy("postgres", app, web)
+        self._atomic_json(self.transition_path, manifest)
         try:
             if current is not None:
-                self._compose("stop", "scheduler", "worker", app=current["app_image"], web=current["web_image"])
-            self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "down", app=manifest["app_image"], web=manifest["web_image"])
-            maintained = True
-            self._backup(manifest, "predeploy")
-            self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "migrate", "--force", app=manifest["app_image"], web=manifest["web_image"])
-            self._compose("up", "-d", "--no-deps", "--force-recreate", "app", "web", "worker", "scheduler", app=manifest["app_image"], web=manifest["web_image"])
-            self._wait_healthy("app", manifest["app_image"], manifest["web_image"])
-            self._wait_healthy("web", manifest["app_image"], manifest["web_image"])
-            self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "up", app=manifest["app_image"], web=manifest["web_image"])
-            maintained = False
-            self._smoke_test(manifest)
+                self._quiesce(current)
+            else:
+                self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "down", app=app, web=web)
+            self._backup(current or manifest)
+            self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "migrate", "--force", app=app, web=web)
+            self._replace_runtime(manifest)
+            self._record(manifest)
         except Exception as error:
-            if maintained is False:
-                try:
-                    self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "down", app=manifest["app_image"], web=manifest["web_image"])
-                    maintained = True
-                except Exception:
-                    pass
-            phase = "maintenance remains active;" if maintained else "maintenance re-entry could not be confirmed;"
-            raise RuntimeError(f"release failed ({error}); {phase} previous release manifest retained; inspect service state and explicitly rollback only after schema compatibility review") from error
-        self._record(manifest)
+            maintenance = self._request_maintenance(manifest)
+            raise RuntimeError(f"release failed ({error}); {maintenance}; transition retained; inspect deployment state before recovery") from error
+        self._clear_transition()
         return {"message": "deployment completed", "current": manifest}
 
     def _smoke_test(self, manifest: dict[str, str]) -> None:
@@ -280,27 +329,23 @@ class DeploymentController:
     def _rollback(self, commit: str) -> dict[str, Any]:
         current = self._current()
         history = self._history()
-        target = next((item for item in history if item["commit"] == commit), None)
+        target = current if current and current["commit"] == commit else next(
+            (item for item in history if item["commit"] == commit), None,
+        )
         if target is None or current is None:
             raise ValueError("rollback target must be a known release in the successful manifest")
         self._validate_manifest(target)
         self._verify_images(target)
+        self._atomic_json(self.transition_path, target)
         try:
-            self._compose("stop", "scheduler", "worker", app=current["app_image"], web=current["web_image"])
-            self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "down", app=current["app_image"], web=current["web_image"])
-            self._backup(current, "rollback")
-            self._compose("up", "-d", "--no-deps", "--force-recreate", "app", "web", "worker", "scheduler", app=target["app_image"], web=target["web_image"])
-            self._wait_healthy("app", target["app_image"], target["web_image"])
-            self._wait_healthy("web", target["app_image"], target["web_image"])
-            self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "up", app=target["app_image"], web=target["web_image"])
-            self._smoke_test(target)
+            self._quiesce(current)
+            self._backup(current)
+            self._replace_runtime(target)
+            self._record(target)
         except Exception as error:
-            try:
-                self._compose("run", "--rm", "--no-deps", "artisan", "artisan", "down", app=target["app_image"], web=target["web_image"], check=False)
-            except Exception:
-                pass
-            raise RuntimeError(f"rollback failed ({error}); maintenance is requested to remain active; manifest retained; inspect services before another explicit rollback") from error
-        self._record(target)
+            maintenance = self._request_maintenance(target)
+            raise RuntimeError(f"rollback failed ({error}); {maintenance}; transition retained; inspect services before another explicit rollback") from error
+        self._clear_transition()
         return {"message": "rollback/recovery completed; no migration or destructive cleanup was run", "current": target}
 
     def _history(self) -> list[dict[str, str]]:
@@ -322,6 +367,10 @@ class DeploymentController:
         self._atomic_json(self.releases_path, distinct)
         self._atomic_json(self.current_path, manifest)
 
+    def _clear_transition(self) -> None:
+        self.transition_path.unlink()
+        self._sync_directory(self.state_dir)
+
     @staticmethod
     def _atomic_json(path: Path, value: Any) -> None:
         temporary = path.with_name(path.name + ".tmp")
@@ -332,7 +381,11 @@ class DeploymentController:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
-        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        DeploymentController._sync_directory(path.parent)
+
+    @staticmethod
+    def _sync_directory(path: Path) -> None:
+        directory_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(directory_fd)
         finally:
@@ -340,6 +393,17 @@ class DeploymentController:
 
 
 def main() -> int:
+    if sys.argv[1:]:
+        if sys.argv[1:] != ["reload"] or os.geteuid() != 0:
+            print("local usage (root only): controller.py reload", file=sys.stderr)
+            return 1
+        try:
+            print(json.dumps(DeploymentController(load_config()).reload_configuration()))
+        except Exception as error:
+            print(f"reload: {error}", file=sys.stderr)
+            return 1
+        return 0
+
     try:
         config = load_config()
         connection = socket.fromfd(0, socket.AF_UNIX, socket.SOCK_STREAM)

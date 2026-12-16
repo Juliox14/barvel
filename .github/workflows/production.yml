@@ -76,8 +76,8 @@ jobs:
           printf '%s\n' 'NOT-A-SECRET-CI-PLACEHOLDER' > "$fake_dir/postgres-password"
           : > "$fake_dir/app.env"
           cat > "$fake_dir/compose.env" <<EOF
-          BARVEL_APP_IMAGE=ghcr.io/example/barvel-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          BARVEL_WEB_IMAGE=ghcr.io/example/barvel-web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+          BARVEL_RELEASE_APP_IMAGE=ghcr.io/example/barvel-app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          BARVEL_RELEASE_WEB_IMAGE=ghcr.io/example/barvel-web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
           APP_HOST=barvel.example.invalid
           CADDY_TRUSTED_IP=192.0.2.10
           PG_DATABASE=barvel_ci

@@ -11,7 +11,7 @@ x-php-tmpfs: &php-tmpfs
 
 services:
   web:
-    image: ${BARVEL_WEB_IMAGE:?set BARVEL_WEB_IMAGE to the release nginx digest}
+    image: ${BARVEL_RELEASE_WEB_IMAGE:?set BARVEL_RELEASE_WEB_IMAGE to the release nginx digest}
     environment:
       APP_HOST: ${APP_HOST:?set APP_HOST to the public hostname}
       CADDY_TRUSTED_IP: ${CADDY_TRUSTED_IP:?set CADDY_TRUSTED_IP to Caddy's proxy-network IP}
@@ -56,7 +56,7 @@ services:
           memory: 256M
 
   app:
-    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    image: ${BARVEL_RELEASE_APP_IMAGE:?set BARVEL_RELEASE_APP_IMAGE to the release PHP digest}
     command: ["fpm"]
     environment:
       APP_ENV_FILE: /var/www/html/.env
@@ -96,7 +96,7 @@ services:
           memory: 768M
 
   worker:
-    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    image: ${BARVEL_RELEASE_APP_IMAGE:?set BARVEL_RELEASE_APP_IMAGE to the release PHP digest}
     command: ["worker"]
     environment:
       APP_ENV_FILE: /var/www/html/.env
@@ -130,7 +130,7 @@ services:
           memory: 512M
 
   scheduler:
-    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    image: ${BARVEL_RELEASE_APP_IMAGE:?set BARVEL_RELEASE_APP_IMAGE to the release PHP digest}
     command: ["scheduler"]
     environment:
       APP_ENV_FILE: /var/www/html/.env
@@ -192,7 +192,7 @@ services:
           memory: 1G
 
   artisan:
-    image: ${BARVEL_APP_IMAGE:?set BARVEL_APP_IMAGE to the release PHP digest}
+    image: ${BARVEL_RELEASE_APP_IMAGE:?set BARVEL_RELEASE_APP_IMAGE to the release PHP digest}
     profiles: ["ops"]
     command: ["artisan", "migrate", "--force"]
     environment:

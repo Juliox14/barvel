@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import socket
@@ -9,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from typing import Any
 
@@ -170,7 +172,14 @@ controller.serve_once(sys.argv[1], controller.DeploymentController(config, runne
         self.runner.labels[WEB_A] = COMMIT_A
         rollback = self.call(["rollback", COMMIT_A])
         self.assertTrue(rollback["ok"], rollback)
-        self.assertEqual(json.loads((self.root / "state/current.json").read_text())["commit"], COMMIT_A)
+        rolled_back = json.loads((self.root / "state/current.json").read_text())
+        self.assertEqual(rolled_back["commit"], COMMIT_A)
+        self.runner.commands.clear()
+        self.runner.environments.clear()
+        self.assertEqual(self.service.reload_configuration()["current"], rolled_back)
+        self.assertTrue(all(env["BARVEL_RELEASE_APP_IMAGE"] == rolled_back["app_image"] for env in self.runner.environments))
+        self.assertTrue(all(env["BARVEL_RELEASE_WEB_IMAGE"] == rolled_back["web_image"] for env in self.runner.environments))
+        self.runner.refresh()
         self.assertEqual(migration_count, sum("migrate" in " ".join(command) for command in self.runner.commands))
 
     def test_invalid_grammar_and_untrusted_fields_are_rejected_without_mutation(self) -> None:
@@ -221,7 +230,10 @@ controller.serve_once(sys.argv[1], controller.DeploymentController(config, runne
             "ghcr.io/acme/barvel-web@sha256:" + "4" * 64])
         self.assertFalse(failed_backup["ok"])
         self.assertEqual((self.root / "state/current.json").read_bytes(), previous)
+        self.assertTrue((self.root / "state/release-transition.json").exists())
         self.runner.fail_contains = None
+        self.assertTrue(self.call(["rollback", COMMIT_A])["ok"])
+        self.assertFalse((self.root / "state/release-transition.json").exists())
         self.runner.labels["ghcr.io/acme/barvel-app@sha256:" + "3" * 64] = COMMIT_B
         self.runner.labels["ghcr.io/acme/barvel-web@sha256:" + "4" * 64] = COMMIT_B
         self.runner.fail_contains = "migrate"
@@ -229,6 +241,8 @@ controller.serve_once(sys.argv[1], controller.DeploymentController(config, runne
             "ghcr.io/acme/barvel-app@sha256:" + "3" * 64,
             "ghcr.io/acme/barvel-web@sha256:" + "4" * 64])
         self.assertFalse(failed_migration["ok"])
+        self.assertIn("migrate --force", failed_migration["error"])
+        self.assertTrue((self.root / "state/release-transition.json").exists())
         self.assertEqual((self.root / "state/current.json").read_bytes(), previous)
         self.assertTrue(any("artisan down" in " ".join(c) for c in self.runner.commands))
         self.assertTrue(any("artisan up" in " ".join(c) for c in self.runner.commands))
@@ -245,7 +259,99 @@ controller.serve_once(sys.argv[1], controller.DeploymentController(config, runne
         backup_environment = next(environment for environment in self.runner.environments if "BARVEL_OPERATION_LOCK_HELD" in environment)
         self.assertEqual(backup_environment["BACKUP_REASON"], "predeploy")
         self.assertEqual(backup_environment["BARVEL_OPERATION_LOCK_HELD"], "1")
-        self.assertEqual(backup_environment["BARVEL_APP_IMAGE"], APP_A)
+        self.assertEqual(backup_environment["BARVEL_RELEASE_APP_IMAGE"], APP_A)
+
+    def test_reload_recreates_only_the_runtime_with_the_active_pair(self) -> None:
+        self.assertTrue(self.call(["deploy", COMMIT_A, APP_A, WEB_A])["ok"])
+        app_b = APP_A.split("@")[0] + "@sha256:" + "3" * 64
+        web_b = WEB_A.split("@")[0] + "@sha256:" + "4" * 64
+        self.runner.labels.update({app_b: COMMIT_B, web_b: COMMIT_B})
+        self.assertTrue(self.call(["deploy", COMMIT_B, app_b, web_b])["ok"])
+        backup_envs = [env for env in self.runner.environments if env.get("BARVEL_OPERATION_LOCK_HELD") == "1"]
+        self.assertEqual(backup_envs[-1]["BARVEL_RELEASE_APP_IMAGE"], APP_A)
+        self.assertEqual(backup_envs[-1]["BARVEL_RELEASE_WEB_IMAGE"], WEB_A)
+
+        legacy = f"BARVEL_APP_IMAGE={APP_A}\nBARVEL_WEB_IMAGE={WEB_A}\n"
+        Path(self.config["compose_env"]).write_text(legacy)
+        paths = [self.root / "state" / name for name in ("current.json", "releases.json")]
+        prior = [path.read_bytes() for path in paths]
+        self.runner.commands.clear()
+        self.runner.environments.clear()
+
+        result = self.service.reload_configuration()
+        self.assertEqual(result["current"], {"commit": COMMIT_B, "app_image": app_b, "web_image": web_b})
+        self.assertEqual(self.runner.commands[0][-2:], ["config", "--quiet"])
+        recreations = [command for command in self.runner.commands if "--force-recreate" in command]
+        self.assertEqual([command[-4:] for command in recreations], [["app", "web", "worker", "scheduler"]])
+        self.assertTrue(all(env["BARVEL_RELEASE_APP_IMAGE"] == app_b for env in self.runner.environments))
+        self.assertTrue(all(env["BARVEL_RELEASE_WEB_IMAGE"] == web_b for env in self.runner.environments))
+        self.assertFalse(any("migrate" in command or "postgres" in command for command in self.runner.commands))
+        self.assertEqual([path.read_bytes() for path in paths], prior)
+        self.assertEqual(Path(self.config["compose_env"]).read_text(), legacy)
+
+    def test_local_reload_is_root_only_and_does_not_change_socket_grammar(self) -> None:
+        with patch.object(sys, "argv", ["controller.py", "reload"]), patch.object(controller.os, "geteuid", return_value=10001), patch.object(controller, "load_config") as load, patch("sys.stderr") as stderr:
+            self.assertEqual(controller.main(), 1)
+            self.assertIn("root only", "".join(call.args[0] for call in stderr.write.call_args_list))
+            load.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "unsupported action"):
+            controller.parse_request(b'{"action":"reload"}\n')
+
+    def test_reload_takes_the_shared_operation_lock(self) -> None:
+        self.assertTrue(self.call(["deploy", COMMIT_A, APP_A, WEB_A])["ok"])
+        original = fcntl.flock
+        with patch.object(fcntl, "flock", wraps=original) as acquire:
+            self.service.reload_configuration()
+        acquire.assert_called_once()
+        self.assertEqual(acquire.call_args.args[1], fcntl.LOCK_EX)
+
+    def test_reload_refuses_missing_active_release_or_pending_transition(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no active release"):
+            self.service.reload_configuration()
+        self.assertEqual(self.runner.commands, [])
+        self.assertTrue(self.call(["deploy", COMMIT_A, APP_A, WEB_A])["ok"])
+        marker = self.root / "state/release-transition.json"
+        marker.write_text("{}")
+        self.runner.commands.clear()
+        with self.assertRaisesRegex(RuntimeError, "release transition incomplete"):
+            self.service.reload_configuration()
+        self.assertEqual(self.runner.commands, [])
+        self.assertEqual(marker.read_text(), "{}")
+
+    def test_partial_recreation_failure_leaves_maintenance_and_can_retry_the_same_release(self) -> None:
+        self.assertTrue(self.call(["deploy", COMMIT_A, APP_A, WEB_A])["ok"])
+        current = self.root / "state/current.json"
+        history = self.root / "state/releases.json"
+        before = (current.read_bytes(), history.read_bytes())
+        app_env = self.root / "app.env"
+        app_env.write_text("APP_NAME=fixture-only\n")
+        app_env.chmod(0o640)
+        self.runner.commands.clear()
+        self.runner.fail_contains = "--force-recreate"
+
+        with self.assertRaisesRegex(RuntimeError, "maintenance remains active.*rerun reload"):
+            self.service.reload_configuration()
+        self.assertEqual(self.runner.commands[-1][-3:], ["artisan", "artisan", "down"])
+        self.assertFalse(any(command[-2:] == ["artisan", "up"] for command in self.runner.commands))
+        self.assertEqual((current.read_bytes(), history.read_bytes()), before)
+        self.assertEqual(app_env.read_text(), "APP_NAME=fixture-only\n")
+        self.assertEqual(app_env.stat().st_mode & 0o777, 0o640)
+
+        self.runner.fail_contains = None
+        self.assertEqual(self.service.reload_configuration()["current"]["commit"], COMMIT_A)
+        self.assertEqual((current.read_bytes(), history.read_bytes()), before)
+        self.assertFalse(any("migrate" in command or "postgres" in command for command in self.runner.commands))
+
+    def test_failed_reload_requests_maintenance_again_and_preserves_release(self) -> None:
+        self.assertTrue(self.call(["deploy", COMMIT_A, APP_A, WEB_A])["ok"])
+        current = self.root / "state/current.json"
+        before = current.read_bytes()
+        self.runner.commands.clear()
+        self.runner.fail_contains = "https://barvel.example.test/login"
+        with self.assertRaisesRegex(RuntimeError, "maintenance remains active.*rerun reload"):
+            self.service.reload_configuration()
+        self.assertEqual(self.runner.commands[-1][-3:], ["artisan", "artisan", "down"])
+        self.assertEqual(current.read_bytes(), before)
 
     def test_mismatched_oci_revision_labels_fail_before_maintenance(self) -> None:
         self.runner.labels[APP_A] = COMMIT_B
@@ -271,8 +377,6 @@ controller.serve_once(sys.argv[1], controller.DeploymentController(config, runne
         self.assertEqual(len(self.runner.commands), count)
 
     def test_concurrent_deploy_waits_for_the_shared_operation_lock(self) -> None:
-        import fcntl
-
         self.service.state_dir.mkdir()
         with self.service.lock_path.open("a") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
